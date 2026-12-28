@@ -1,0 +1,289 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const faNum = n => Number(n).toLocaleString("fa-IR");
+const CATEGORIES = window.HazinehParser.CATEGORIES;
+
+/* ---------- storage ---------- */
+const LS_KEY = "hazineh-expenses-v1";
+const loadExpenses = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } };
+const saveExpenses = list => localStorage.setItem(LS_KEY, JSON.stringify(list));
+let expenses = loadExpenses();
+
+function addExpense(amount, title, category) {
+  expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, ts: Date.now() });
+  saveExpenses(expenses); renderList();
+}
+
+/* ---------- list / totals ---------- */
+const dayFmt = new Intl.DateTimeFormat("fa-IR-u-ca-persian", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const persianParts = ts => {
+  const p = {};
+  for (const part of new Intl.DateTimeFormat("fa-IR-u-ca-persian", { year: "numeric", month: "numeric", day: "numeric" }).formatToParts(ts)) p[part.type] = part.value;
+  return p;
+};
+function renderList() {
+  const now = new Date(), np = persianParts(now);
+  let today = 0, month = 0;
+  for (const e of expenses) {
+    const p = persianParts(e.ts);
+    if (p.year === np.year && p.month === np.month) { month += e.amount; if (p.day === np.day) today += e.amount; }
+  }
+  $("today-total").textContent = faNum(today) + " تومان";
+  $("month-total").textContent = faNum(month) + " تومان";
+  $("empty").hidden = expenses.length > 0;
+  const sorted = [...expenses].sort((a, b) => b.ts - a.ts);
+  let html = "", lastDay = "";
+  for (const e of sorted) {
+    const day = dayFmt.format(e.ts);
+    if (day !== lastDay) { html += `<div class="day-head">${day}</div>`; lastDay = day; }
+    html += `<div class="expense"><span class="e-title">${escapeHtml(e.title)}</span>` +
+      `<span class="e-cat">${escapeHtml(e.category)}</span>` +
+      `<span class="e-amount">${faNum(e.amount)} تومان</span>` +
+      `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>`;
+  }
+  $("list").innerHTML = html;
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    expenses = expenses.filter(e => e.id !== b.dataset.del); saveExpenses(expenses); renderList();
+  });
+}
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* ---------- manual add + export ---------- */
+$("m-category").innerHTML = CATEGORIES.map(c => `<option>${c}</option>`).join("");
+$("manual-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const title = $("m-title").value.trim(), amount = parseInt($("m-amount").value, 10);
+  if (!title || !amount) return;
+  addExpense(amount, title, $("m-category").value);
+  $("m-title").value = ""; $("m-amount").value = "";
+});
+$("export").onclick = () => {
+  const rows = [["تاریخ", "عنوان", "دسته", "مبلغ (تومان)"]];
+  for (const e of [...expenses].sort((a, b) => a.ts - b.ts))
+    rows.push([dayFmt.format(e.ts), e.title, e.category, e.amount]);
+  const csv = "﻿" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "hazineh.csv"; a.click(); URL.revokeObjectURL(a.href);
+};
+
+/* ---------- preview cards (confirm before save) ---------- */
+function showPreview(items, transcript) {
+  const box = $("preview");
+  if (!items.length) {
+    box.innerHTML = `<div class="preview-card"><div class="p-head">🤔 مبلغی توی حرفت پیدا نکردم</div>` +
+      `<div>«${escapeHtml(transcript)}»<br>دوباره بگو، مثلاً: «دویست هزار تومن هزینه سیب» یا دستی ثبت کن.</div></div>`;
+    return;
+  }
+  box.innerHTML = items.map((it, i) => `
+    <div class="preview-card" data-i="${i}">
+      <div class="p-head">✅ این هزینه رو شنیدم — درسته؟</div>
+      <div class="preview-row">
+        <input class="p-title" type="text" value="${escapeHtml(it.title)}" aria-label="عنوان">
+        <input class="p-amount" type="number" inputmode="numeric" value="${it.amount}" aria-label="مبلغ به تومان">
+      </div>
+      <div class="preview-row">
+        <select class="p-category">${CATEGORIES.map(c => `<option ${c === it.category ? "selected" : ""}>${c}</option>`).join("")}</select>
+      </div>
+      <div class="preview-actions">
+        <button class="btn primary p-save">ثبت کن</button>
+        <button class="btn danger p-skip">نمی‌خوام</button>
+      </div>
+    </div>`).join("");
+  box.querySelectorAll(".preview-card").forEach(card => {
+    card.querySelector(".p-save").onclick = () => {
+      const amount = parseInt(card.querySelector(".p-amount").value, 10);
+      const title = card.querySelector(".p-title").value.trim();
+      if (!amount || !title) return;
+      addExpense(amount, title, card.querySelector(".p-category").value);
+      card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان</div>`;
+    };
+    card.querySelector(".p-skip").onclick = () => card.remove();
+  });
+}
+
+/* ---------- tinyasr WASM worker (adapted from tinyasr web demo, GPL-3.0) ---------- */
+const workerSrc = `
+let MEM, x = null, vad = null, M = 0, S = 0;
+const mem = () => new Uint8Array(MEM.buffer);
+function str(p){ if(!p) return null; const m = mem(); let e = p; while(m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); }
+function put(b){ const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; }
+function free(a){ x.tinyasr_dealloc(a[0], a[1]); }
+function withPcm(a, f){ const p = x.tinyasr_alloc(a.length * 4); new Float32Array(MEM.buffer, p, a.length).set(a); try { return f(p); } finally { x.tinyasr_dealloc(p, a.length * 4); } }
+function stopSession(){ if(!S) return; postMessage({type:"events", ev: JSON.parse(str(x.tinyasr_session_finish(S)))}); x.tinyasr_session_free(S); S = 0; }
+onmessage = async ev => {
+  const m = ev.data;
+  try {
+    if (m.type === "init") {
+      vad = new Uint8Array(m.vad);
+      x = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now: () => performance.now() / 1000 } }).exports;
+      MEM = x.memory;
+      postMessage({ type: "ready" });
+    } else if (m.type === "model") {
+      const a = put(new Uint8Array(m.buf)), v = put(vad), err = x.tinyasr_alloc(256); mem()[err] = 0;
+      M = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
+      free(a); free(v);
+      const e = str(err); x.tinyasr_dealloc(err, 256);
+      if (!M) throw new Error(e || "model load failed");
+      postMessage({ type: "loaded" });
+    } else if (m.type === "start") {
+      stopSession();
+      const lang = put(new TextEncoder().encode("fa\\0")), err = x.tinyasr_alloc(512); mem()[err] = 0;
+      S = x.tinyasr_session_new(M, lang[0], x.tinyasr_clock(), 1, 0, err, 512);
+      const e = str(err); free(lang); x.tinyasr_dealloc(err, 512);
+      if (!S) throw new Error(e || "session failed");
+    } else if (m.type === "audio") {
+      if (S) postMessage({ type: "events", ev: JSON.parse(str(withPcm(m.x, p => x.tinyasr_session_push(S, p, m.x.length)))) });
+    } else if (m.type === "stop") {
+      stopSession(); postMessage({ type: "stopped" });
+    }
+  } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }
+};`;
+
+let worker = null, modelReady = false, recording = null;
+let committed = [], openW = [], tailW = [];
+const wordsText = ws => ws.map((w, i) => (i && !w.join ? " " : "") + w.text).join("");
+function renderTranscript() {
+  const el = $("transcript");
+  const c = wordsText(committed), p = wordsText(openW.concat(tailW));
+  el.hidden = !c && !p;
+  el.innerHTML = escapeHtml(c) + (p ? ` <span class="partial">${escapeHtml(p)}</span>` : "");
+}
+const finalText = () => (wordsText(committed) + " " + wordsText(openW.concat(tailW))).trim();
+
+async function gunzip(buf) {
+  const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+/* GitHub Pages build: models AND wasm are NOT in the deployed folder
+   (text-only repo). They download once from the tinyasr GitHub repo
+   (CORS: *) and are cached explicitly in the Cache API, so later
+   loads work offline. */
+const MODEL_BASE = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models/";
+const WASM_BASE = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/web/";
+const MODEL_CACHE = "hazineh-models-v1";
+async function fetchWithProgress(url, label) {
+  if ("caches" in window) {
+    try {
+      const hit = await caches.match(url);
+      if (hit) return hit.arrayBuffer();
+    } catch { /* cache unavailable: fall through to network */ }
+  }
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + ": " + r.status);
+  const total = +r.headers.get("content-length") || 0;
+  let buf;
+  if (!r.body || !total) {
+    buf = await r.arrayBuffer();
+  } else {
+    const rd = r.body.getReader(), parts = []; let got = 0;
+    $("dl-wrap").hidden = false;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); got += value.length;
+      $("dl").value = got / total;
+      $("dl-text").textContent = `${label}: ${(got / 1e6).toFixed(1)} از ${(total / 1e6).toFixed(1)} مگابایت`;
+    }
+    buf = await new Blob(parts).arrayBuffer();
+  }
+  if ("caches" in window) {
+    try {
+      const cache = await caches.open(MODEL_CACHE);
+      await cache.put(url, new Response(buf.slice(0), {
+        headers: { "Content-Type": "application/octet-stream", "Content-Length": String(buf.byteLength) }
+      }));
+    } catch { /* caching is best-effort; app still works online */ }
+  }
+  return buf;
+}
+
+async function bootAsr() {
+  const status = $("model-status");
+  try {
+    status.textContent = "در حال دانلود موتور تبدیل گفتار… (فقط بار اول)";
+    const relaxed = await fetchWithProgress(WASM_BASE + "tinyasr-relaxed.wasm", "موتور گفتار").catch(() => null);
+    const wasm = relaxed && WebAssembly.validate(relaxed) ? relaxed
+      : await fetchWithProgress(WASM_BASE + "tinyasr.wasm", "موتور گفتار");
+    const vad = await gunzip(await fetchWithProgress(MODEL_BASE + "silero_vad.onnx.gz", "تشخیص صدا"));
+    worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: "text/javascript" })));
+    worker.onmessage = onWorker;
+    worker.postMessage({ type: "init", wasm, vad }, [wasm, vad]);
+    status.textContent = "در حال دانلود مدل فارسی… (فقط بار اول، حدود ۳۵ مگابایت)";
+    const model = await gunzip(await fetchWithProgress(MODEL_BASE + "fa.tzf.gz", "مدل فارسی"));
+    status.textContent = "در حال بارگذاری مدل…";
+    worker.postMessage({ type: "model", buf: model }, [model]);
+  } catch (err) {
+    status.textContent = "⚠️ موتور تبدیل گفتار لود نشد: " + err.message + " — ثبت دستی پایین صفحه کار می‌کنه.";
+    $("dl-wrap").hidden = true;
+  }
+}
+function onWorker(ev) {
+  const m = ev.data;
+  if (m.type === "loaded") {
+    modelReady = true;
+    $("dl-wrap").hidden = true;
+    $("model-status").textContent = "✅ آماده‌ست؛ مدل روی گوشی ذخیره شد و آفلاین هم کار می‌کنه.";
+    $("mic").disabled = false;
+  } else if (m.type === "events") {
+    for (const e of m.ev) {
+      if (e.type === "commit") { committed.push(...e.words); openW = []; tailW = []; }
+      else if (e.type === "replace") { committed = e.words; openW = []; tailW = []; }
+      else if (e.type === "partial") { openW = e.open; tailW = e.tail; }
+    }
+    renderTranscript();
+  } else if (m.type === "stopped") {
+    const text = finalText();
+    showPreview(window.HazinehParser.parseExpenses(text), text);
+  } else if (m.type === "error") {
+    $("model-status").textContent = "⚠️ خطا: " + m.text;
+  }
+}
+
+/* ---------- microphone (worklet resampling from tinyasr web demo) ---------- */
+async function openMic(onChunk) {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+  });
+  const ctx = new AudioContext();
+  const proc = `class P extends AudioWorkletProcessor{constructor(){super();this.r=sampleRate/16000;this.t=0;this.p=0;this.q=0;this.o=[]}
+process(i){const c=i[0][0];if(!c)return true;const r=this.r,n=c.length,x=new Float32Array(n);
+for(let j=0;j<n;j++){const a=j>0?c[j-1]:this.p,b=c[j],d=j+1<n?c[j+1]:c[j];x[j]=r>=2?(a+b+d)/3:b}
+let t=this.t;while(t<n-1){const k=Math.floor(t),f=t-k,a=k<0?this.q:x[k];this.o.push(a+(x[k+1]-a)*f);t+=r}
+this.t=t-n;this.p=c[n-1];this.q=x[n-1];
+if(this.o.length>=640){const o=Float32Array.from(this.o);this.o=[];this.port.postMessage(o,[o.buffer])}return true}}
+registerProcessor("p",P)`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([proc], { type: "text/javascript" })));
+  const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "p");
+  node.port.onmessage = ev => onChunk(ev.data);
+  src.connect(node);
+  if (ctx.state === "suspended") await ctx.resume();
+  return { stream, ctx };
+}
+
+$("mic").onclick = async () => {
+  if (!modelReady) return;
+  if (recording) {
+    const r = recording; recording = null;
+    r.stream.getTracks().forEach(t => t.stop()); r.ctx.close();
+    worker.postMessage({ type: "stop" });
+    $("mic").classList.remove("recording"); $("mic").textContent = "🎤";
+    $("mic-label").textContent = "برای گفتن هزینه، دکمه رو بزن";
+    return;
+  }
+  try {
+    committed = []; openW = []; tailW = []; renderTranscript(); $("preview").innerHTML = "";
+    worker.postMessage({ type: "start" });
+    recording = await openMic(x => worker.postMessage({ type: "audio", x }, [x.buffer]));
+    $("mic").classList.add("recording"); $("mic").textContent = "⏹️";
+    $("mic-label").textContent = "🎙️ دارم گوش می‌دم… هزینه رو بگو، بعد دکمه رو بزن";
+  } catch (err) {
+    $("mic-label").textContent = "⚠️ به میکروفون دسترسی نیست: " + err.message;
+  }
+};
+
+renderList();
+bootAsr();
+if ("serviceWorker" in navigator && window.isSecureContext)
+  navigator.serviceWorker.register("sw.js").catch(() => {});

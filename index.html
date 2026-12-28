@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>هزینه‌یار صوتی</title>
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>💰 هزینه‌یار صوتی</h1>
+  <p class="sub">بگو چی خرج کردی، خودش ثبت می‌کنه</p>
+</header>
+<main>
+  <section class="card" id="voice-card">
+    <div id="model-status" class="status">در حال آماده‌سازی موتور تبدیل گفتار…</div>
+    <div id="dl-wrap" hidden><progress id="dl" value="0" max="1"></progress><span id="dl-text"></span></div>
+    <button id="mic" class="mic" disabled aria-label="شروع ضبط صدا">🎤</button>
+    <div id="mic-label" class="mic-label">برای گفتن هزینه، دکمه رو بزن</div>
+    <div id="transcript" class="transcript" hidden></div>
+    <div id="preview"></div>
+  </section>
+  <section class="card">
+    <h2>➕ ثبت دستی</h2>
+    <form id="manual-form">
+      <input id="m-title" type="text" placeholder="عنوان (مثلاً سیب)" autocomplete="off">
+      <input id="m-amount" type="number" inputmode="numeric" placeholder="مبلغ به تومان" min="1">
+      <select id="m-category"></select>
+      <button type="submit" class="btn primary">ثبت هزینه</button>
+    </form>
+  </section>
+  <section class="card">
+    <div class="totals">
+      <div><span class="t-label">امروز</span><strong id="today-total">۰ تومان</strong></div>
+      <div><span class="t-label">این ماه</span><strong id="month-total">۰ تومان</strong></div>
+    </div>
+    <div class="row">
+      <h2>🧾 هزینه‌ها</h2>
+      <button id="export" class="btn small">خروجی اکسل (CSV)</button>
+    </div>
+    <div id="list"></div>
+    <p id="empty" class="empty">هنوز هزینه‌ای ثبت نشده. اولین هزینه رو با صدا بگو 🎤</p>
+  </section>
+  <footer>
+    <p>صدا و هزینه‌ها فقط روی گوشی خودت می‌مونن؛ هیچی به سرور فرستاده نمی‌شه.<br>
+    موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)</p>
+  </footer>
+</main>
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

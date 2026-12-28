@@ -1,0 +1,137 @@
+// Persian expense parser: turns a spoken sentence into [{amount, title, category}].
+// Works in browser (window.HazinehParser) and Node (module.exports) for tests.
+(function (root) {
+  "use strict";
+
+  var ONES = { "صفر":0,"یک":1,"یه":1,"دو":2,"سه":3,"چهار":4,"پنج":5,"شش":6,"شیش":6,"هفت":7,"هشت":8,"نه":9,
+    "ده":10,"یازده":11,"دوازده":12,"سیزده":13,"چهارده":14,"پانزده":15,"پونزده":15,"شانزده":16,"شونزده":16,
+    "هفده":17,"هیفده":17,"هجده":18,"هیجده":18,"نوزده":19,"نونزده":19 };
+  var TENS = { "بیست":20,"سی":30,"چهل":40,"پنجاه":50,"شصت":60,"هفتاد":70,"هشتاد":80,"نود":90 };
+  var HUNDREDS = { "صد":100,"یکصد":100,"دویست":200,"سیصد":300,"چهارصد":400,"پانصد":500,"پونصد":500,
+    "ششصد":600,"شیشصد":600,"هفتصد":700,"هشتصد":800,"نهصد":900 };
+  var SCALES = { "هزار":1e3,"میلیون":1e6,"میلیارد":1e9,"بیلیون":1e9 };
+  var STOP = { "هزینه":1,"برای":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
+    "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1 };
+  var CATEGORIES = ["خوراکی","حمل‌ونقل","قبض و خدمات","خرید خانه","سلامت","تفریح","سایر"];
+  var CAT_KEYS = [
+    ["خوراکی", ["سیب","پنیر","نان","شیر","میوه","سبزی","گوشت","مرغ","برنج","غذا","رستوران","قهوه","چای","ماست","تخم","روغن","قند","شکر","خرما","آجیل","شیرینی","کیک","پیتزا","ساندویچ","خوراکی","سوپر","ماهی","حبوبات","ماکارونی","نوشابه","آبمیوه","بستنی"]],
+    ["حمل‌ونقل", ["بنزین","اسنپ","تپسی","تاکسی","مترو","اتوبوس","پارکینگ","عوارض","بلیط","بلیت","ماشین","خودرو","لاستیک","روغن موتور","کرایه","قطار","هواپیما","سرویس ماشین","تعمیر ماشین"]],
+    ["قبض و خدمات", ["قبض","برق","آب","گاز","تلفن","اینترنت","موبایل","شارژ","اجاره","شارژ ساختمان","بیمه","مالیات","عوارض شهرداری"]],
+    ["خرید خانه", ["خانه","وسایل","مبل","یخچال","لباسشویی","ظرف","فرش","پرده","چراغ","ابزار","رنگ","کابینت","درب","پنجره","شیرآلات","لوله","برق‌کار","لوله‌کش","تمیزکاری","شوینده","دستمال"]],
+    ["سلامت", ["دارو","دکتر","پزشک","داروخانه","درمان","آزمایش","دندان","بیمارستان","ویتامین","عینک","فیزیوتراپی"]],
+    ["تفریح", ["سینما","تئاتر","کتاب","بازی","سفر","هتل","کنسرت","ورزش","باشگاه","استخر","تفریح","گردش","اسباب‌بازی","هدیه"]]
+  ];
+
+  function normalize(s) {
+    return String(s || "")
+      .replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/ة/g, "ه")
+      .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
+      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+      .replace(/‌/g, " ")
+      .replace(/[.,!?؟؛;:«»"()]/g, " ")
+      .replace(/،/g, " ، ");
+  }
+  function tokenize(s) {
+    return normalize(s).split(/\s+/).filter(Boolean);
+  }
+  function isDigitToken(t) { return /^\d[\d,٬]*$/.test(t); }
+  function digitValue(t) { return parseInt(t.replace(/[,٬]/g, ""), 10); }
+  function isNumberWord(t) {
+    return t in ONES || t in TENS || t in HUNDREDS || t in SCALES || t === "نیم";
+  }
+
+  // Try to parse a number starting at tokens[i]. Returns {value, end} or null.
+  function parseNumberAt(tokens, i) {
+    var total = 0, group = 0, seen = false, j = i, lastScale = Infinity;
+    while (j < tokens.length) {
+      var t = tokens[j];
+      if (t === "و") {
+        // «و» continues a number only if a number word follows and we already saw one
+        if (seen && j + 1 < tokens.length && isNumberWord(tokens[j + 1]) && !(tokens[j + 1] in SCALES && group === 0 && total > 0 && SCALES[tokens[j+1]] >= lastScale)) { j++; continue; }
+        break;
+      }
+      if (isDigitToken(t)) {
+        if (seen && group > 0) break;
+        group += digitValue(t); seen = true; j++; continue;
+      }
+      if (t === "نیم") {
+        // نیم میلیون / نیم
+        if (j + 1 < tokens.length && tokens[j + 1] in SCALES) {
+          total += 0.5 * SCALES[tokens[j + 1]]; lastScale = SCALES[tokens[j + 1]];
+          seen = true; j += 2; continue;
+        }
+        break;
+      }
+      if (t in ONES) { group += ONES[t]; seen = true; j++; continue; }
+      if (t in TENS) { group += TENS[t]; seen = true; j++; continue; }
+      if (t in HUNDREDS) { group += HUNDREDS[t]; seen = true; j++; continue; }
+      if (t in SCALES) {
+        var sc = SCALES[t];
+        if (sc >= lastScale && total > 0) break; // a new, bigger-or-equal scale = new amount
+        total += (group || 1) * sc;
+        lastScale = sc; group = 0; seen = true; j++; continue;
+      }
+      break;
+    }
+    if (!seen) return null;
+    var value = total + group;
+    if (!value || value <= 0) return null;
+    return { value: Math.round(value), end: j };
+  }
+
+  function cleanTitle(tokens) {
+    var out = tokens.filter(function (t) { return t !== "،" && !(t in STOP); });
+    while (out.length && out[0] === "و") out.shift();
+    while (out.length && out[out.length - 1] === "و") out.pop();
+    return out.join(" ").trim();
+  }
+
+  function guessCategory(title) {
+    for (var c = 0; c < CAT_KEYS.length; c++) {
+      var keys = CAT_KEYS[c][1];
+      for (var k = 0; k < keys.length; k++) {
+        if (title.indexOf(keys[k]) !== -1) return CAT_KEYS[c][0];
+      }
+    }
+    return "سایر";
+  }
+
+  function parseExpenses(text) {
+    var tokens = tokenize(text);
+    var amounts = [];
+    for (var i = 0; i < tokens.length;) {
+      var p = parseNumberAt(tokens, i);
+      if (p) { amounts.push({ value: p.value, start: i, end: p.end }); i = p.end; }
+      else i++;
+    }
+    if (!amounts.length) return [];
+
+    var results = [];
+    var preTitle = cleanTitle(tokens.slice(0, amounts[0].start));
+    for (var a = 0; a < amounts.length; a++) {
+      var amt = amounts[a];
+      var postEnd = a + 1 < amounts.length ? amounts[a + 1].start : tokens.length;
+      var post = tokens.slice(amt.end, postEnd);
+      var hasHazineh = post.indexOf("هزینه") !== -1;
+      var nextPre = "";
+      // «سیب ۲۰۰ هزار و پنیر ۱۵۰ هزار»: title of next expense sits after «و»
+      if (a + 1 < amounts.length && !hasHazineh) {
+        var w = post.indexOf("و");
+        if (w !== -1 && w + 1 < post.length) {
+          nextPre = cleanTitle(post.slice(w + 1));
+          post = post.slice(0, w);
+        }
+      }
+      var title = cleanTitle(post);
+      if (!title) title = preTitle;
+      if (!title) title = "هزینه";
+      results.push({ amount: amt.value, title: title, category: guessCategory(title) });
+      preTitle = nextPre;
+    }
+    return results;
+  }
+
+  var api = { parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  root.HazinehParser = api;
+})(typeof window !== "undefined" ? window : globalThis);
