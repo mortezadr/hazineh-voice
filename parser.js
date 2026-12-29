@@ -131,7 +131,74 @@
     return results;
   }
 
-  var api = { parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+
+  /* ---------- Jalali (Shamsi) conversion, algorithmic (jalaali) ---------- */
+  var JALALI_BREAKS = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210,
+    1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+  var SHAMSI_MONTHS = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+  function jDiv(a, b) { return Math.trunc(a / b); } // jalaali div truncates toward zero
+  function jMod(a, b) { return a - jDiv(a, b) * b; }
+  function jalCal(jy) {
+    var bl = JALALI_BREAKS.length, gy = jy + 621, leapJ = -14, jp = JALALI_BREAKS[0], jm, jump, leap, n, i;
+    for (i = 1; i < bl; i += 1) {
+      jm = JALALI_BREAKS[i]; jump = jm - jp;
+      if (jy < jm) break;
+      leapJ += jDiv(jump, 33) * 8 + jDiv(jMod(jump, 33), 4);
+      jp = jm;
+    }
+    n = jy - jp;
+    leapJ += jDiv(n, 33) * 8 + jDiv(jMod(n, 33) + 3, 4);
+    if (jMod(jump, 33) === 4 && jump - n === 4) leapJ += 1;
+    var leapG = jDiv(gy, 4) - jDiv((jDiv(gy, 100) + 1) * 3, 4) - 150;
+    var march = 20 + leapJ - leapG;
+    if (jump - n < 6) n = n - jump + jDiv(jump + 4, 33) * 33;
+    leap = jMod(jMod(n + 1, 33) - 1, 4);
+    if (leap === -1) leap = 4;
+    return { leap: leap, gy: gy, march: march };
+  }
+  function g2d(gy, gm, gd) {
+    var d = jDiv((gy + jDiv(gm - 8, 6) + 100100) * 1461, 4) +
+      jDiv(153 * jMod(gm + 9, 12) + 2, 5) + gd - 34840408;
+    return d - jDiv(jDiv(gy + 100100 + jDiv(gm - 8, 6), 100) * 3, 4) + 752;
+  }
+  function d2g(jdn) {
+    var j = 4 * jdn + 139361631;
+    j += jDiv(jDiv(4 * jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+    var i = jDiv(jMod(j, 1461), 4) * 5 + 308;
+    var gd = jDiv(jMod(i, 153), 5) + 1;
+    var gm = jMod(jDiv(i, 153), 12) + 1;
+    var gy = jDiv(j, 1461) - 100100 + jDiv(8 - gm, 6);
+    return { gy: gy, gm: gm, gd: gd };
+  }
+  function d2j(jdn) {
+    var gy = d2g(jdn).gy, jy = gy - 621, r = jalCal(jy);
+    var jdn1f = g2d(gy, 3, r.march), k = jdn - jdn1f;
+    if (k >= 0) {
+      if (k <= 185) return { jy: jy, jm: 1 + jDiv(k, 31), jd: jMod(k, 31) + 1 };
+      k -= 186;
+    } else {
+      jy -= 1; k += 179;
+      if (r.leap === 1) k += 1;
+    }
+    return { jy: jy, jm: 7 + jDiv(k, 30), jd: jMod(k, 30) + 1 };
+  }
+  function gregorianToJalali(gy, gm, gd) { return d2j(g2d(gy, gm, gd)); }
+  function faDigits(s) {
+    return String(s).replace(/[0-9]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹"[+d]; });
+  }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  // date: JS Date (local components used) -> sheet fields
+  function shamsiFields(date) {
+    var j = gregorianToJalali(date.getFullYear(), date.getMonth() + 1, date.getDate());
+    return {
+      dateShamsi: j.jy + "/" + pad2(j.jm) + "/" + pad2(j.jd),
+      monthShamsi: j.jy + "-" + pad2(j.jm),
+      monthNameShamsi: SHAMSI_MONTHS[j.jm - 1] + " " + faDigits(j.jy)
+    };
+  }
+
+  var api = { gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);

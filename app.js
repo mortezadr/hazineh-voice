@@ -76,12 +76,17 @@ const loadSyncedIds = () => { try { return new Set(JSON.parse(localStorage.getIt
 const saveSyncedIds = set => localStorage.setItem(SYNCED_KEY, JSON.stringify([...set]));
 const sheetStatus = msg => { const el = $("s-status"); if (el) el.textContent = msg; };
 const unsyncedExpenses = () => { const s = loadSyncedIds(); return expenses.filter(e => !s.has(e.id)); };
-const toSheetRow = e => ({
-  id: e.id,
-  dateISO: new Date(e.ts).toISOString().slice(0, 10),
-  amount: e.amount, title: e.title, category: e.category,
-  createdAt: new Date(e.ts).toISOString()
-});
+const pad2 = n => (n < 10 ? "0" : "") + n;
+const toSheetRow = e => {
+  const d = new Date(e.ts); // local date: early-morning expenses keep their own day
+  return {
+    id: e.id,
+    dateISO: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()),
+    ...window.HazinehParser.shamsiFields(d), // dateShamsi, monthShamsi, monthNameShamsi
+    amount: e.amount, title: e.title, category: e.category,
+    createdAt: d.toISOString()
+  };
+};
 
 async function syncToSheet(manual) {
   const cfg = loadSheetCfg();
@@ -90,10 +95,9 @@ async function syncToSheet(manual) {
     return false;
   }
   const pending = unsyncedExpenses();
-  if (!pending.length) {
-    if (manual) sheetStatus("✅ همه هزینه‌ها قبلاً با شیت همگام شدن؛ چیزی برای فرستادن نیست.");
-    return true;
-  }
+  if (!pending.length && !manual) return true;
+  // Manual sync posts even with nothing pending, so the script can
+  // migrate/backfill Shamsi columns on older sheets.
   if (!navigator.onLine) {
     if (manual) sheetStatus("⚠️ اینترنت نیست؛ بعداً دوباره همگام‌سازی کن.");
     return false;
@@ -113,7 +117,8 @@ async function syncToSheet(manual) {
     const synced = loadSyncedIds();
     pending.forEach(e => synced.add(e.id));
     saveSyncedIds(synced);
-    sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).`);
+    sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
+      (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : ""));
     return true;
   } catch (err) {
     sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");

@@ -13,6 +13,12 @@
 // ۶. آدرس Web App (با .../exec تمام می‌شود) را کپی کنید و همراه
 //    همان رمز، در بخش «اتصال به گوگل شیت» برنامه وارد کنید.
 //
+// به‌روزرسانی نسخهٔ قبلی: کد جدید را بچسبانید (رمز خودتان را نگه
+// دارید)، ذخیره کنید، بعد Deploy ← Manage deployments ← ویرایش
+// (مداد) ← Version: New version ← Deploy. آدرس ‎/exec‎ همان قبلی
+// می‌ماند. با اولین همگام‌سازی، ستون‌های شمسی به ردیف‌های قبلی
+// هم خودکار اضافه می‌شوند.
+//
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه کند. آن را با کسی به اشتراک نگذارید.
 // ============================================================
@@ -20,7 +26,8 @@
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
-var HEADERS = ['شناسه', 'تاریخ', 'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
+var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', 'ماه شمسی', 'نام ماه شمسی',
+  'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
 
 function jsonOut_(obj) {
   return ContentService
@@ -47,6 +54,7 @@ function doPost(e) {
     lock.waitLock(30000);
     try {
       var sheet = getSheet_();
+      var migrated = ensureLayout_(sheet); // ستون‌های شمسی + پر کردن ردیف‌های قبلی
       var lastRow = sheet.getLastRow();
       var existing = {};
       if (lastRow > 1) {
@@ -59,9 +67,11 @@ function doPost(e) {
         var id = String(x.id || '');
         if (!id || existing[id]) continue; // تکراری‌ها رد می‌شوند
         existing[id] = true;
+        var sh = shamsiFor_(x); // از برنامه می‌آید؛ اگر نبود، اینجا حساب می‌شود
         rows.push([
           id,
           String(x.dateISO || ''),
+          sh.dateShamsi, sh.monthShamsi, sh.monthNameShamsi,
           Number(x.amount) || 0,
           String(x.title || ''),
           String(x.category || ''),
@@ -71,7 +81,10 @@ function doPost(e) {
       if (rows.length) {
         sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, HEADERS.length).setValues(rows);
       }
-      return jsonOut_({ ok: true, added: rows.length, total: Math.max(0, sheet.getLastRow() - 1) });
+      return jsonOut_({
+        ok: true, added: rows.length, migrated: migrated,
+        total: Math.max(0, sheet.getLastRow() - 1)
+      });
     } finally {
       lock.releaseLock();
     }
@@ -90,4 +103,167 @@ function getSheet_() {
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+// اگر برگه با قالب قدیمی (بدون ستون‌های شمسی) ساخته شده، سرستون‌ها
+// به قالب جدید تبدیل و تاریخ شمسی ردیف‌های قبلی از روی تاریخ
+// میلادی‌شان پر می‌شود. تعداد ردیف‌های کامل‌شده برگردانده می‌شود.
+function ensureLayout_(sheet) {
+  var lastRow = sheet.getLastRow();
+  if (lastRow === 0) {
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    return 0;
+  }
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
+    .map(function (v) { return String(v || '').trim(); });
+  var isNew = header.length >= HEADERS.length &&
+    HEADERS.every(function (h, i) { return header[i] === h; });
+  var data = lastRow > 1
+    ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+
+  if (isNew) {
+    // قالب جدید است؛ فقط ردیف‌هایی که شمسی‌شان خالی مانده پر شوند.
+    var filled = 0, dirty = false;
+    data.forEach(function (row) {
+      if (!row[2] || !row[3]) {
+        var sh = shamsiFromCell_(row[1]);
+        if (sh) {
+          row[2] = sh.dateShamsi; row[3] = sh.monthShamsi; row[4] = sh.monthNameShamsi;
+          filled++; dirty = true;
+        }
+      }
+    });
+    if (dirty) sheet.getRange(2, 1, data.length, HEADERS.length).setValues(data);
+    return filled;
+  }
+
+  // قالب قدیمی/ناشناخته: ستون‌ها با اسم سرستون پیدا می‌شوند.
+  var col = {};
+  header.forEach(function (h, i) { col[h] = i; });
+  function pick(row, names) {
+    for (var i = 0; i < names.length; i++) {
+      if (col[names[i]] !== undefined) return row[col[names[i]]];
+    }
+    return '';
+  }
+  var migrated = 0;
+  var newData = data.map(function (row) {
+    var dateCell = pick(row, ['تاریخ میلادی', 'تاریخ']);
+    var sh = shamsiFromCell_(dateCell) ||
+      { dateShamsi: '', monthShamsi: '', monthNameShamsi: '' };
+    if (sh.dateShamsi) migrated++;
+    return [
+      pick(row, ['شناسه']),
+      dateText_(dateCell),
+      sh.dateShamsi, sh.monthShamsi, sh.monthNameShamsi,
+      pick(row, ['مبلغ (تومان)', 'مبلغ']),
+      pick(row, ['عنوان']),
+      pick(row, ['دسته']),
+      pick(row, ['زمان ثبت'])
+    ];
+  });
+  sheet.getRange(1, 1, Math.max(lastRow, 1), Math.max(lastCol, HEADERS.length)).clearContent();
+  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
+  sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  if (newData.length) sheet.getRange(2, 1, newData.length, HEADERS.length).setValues(newData);
+  return migrated;
+}
+
+// سلول تاریخ ممکن است متن ISO یا شیء Date باشد (شیت خودش تبدیل می‌کند).
+function dateParts_(cell) {
+  if (cell && typeof cell.getFullYear === 'function' && !isNaN(cell)) {
+    return { y: cell.getFullYear(), m: cell.getMonth() + 1, d: cell.getDate() };
+  }
+  var m = String(cell || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;
+}
+function dateText_(cell) {
+  var p = dateParts_(cell);
+  if (!p) return String(cell || '');
+  return p.y + '-' + pad2_(p.m) + '-' + pad2_(p.d);
+}
+function shamsiFromCell_(cell) {
+  var p = dateParts_(cell);
+  return p ? shamsiFields_(p.y, p.m, p.d) : null;
+}
+function shamsiFor_(x) {
+  if (x.dateShamsi && x.monthShamsi && x.monthNameShamsi) {
+    return {
+      dateShamsi: String(x.dateShamsi),
+      monthShamsi: String(x.monthShamsi),
+      monthNameShamsi: String(x.monthNameShamsi)
+    };
+  }
+  return shamsiFromCell_(x.dateISO) || shamsiFromCell_(x.createdAt) ||
+    { dateShamsi: '', monthShamsi: '', monthNameShamsi: '' };
+}
+
+/* ---------- تبدیل میلادی به شمسی (الگوریتم jalaali) ---------- */
+var JALALI_BREAKS_ = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210,
+  1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+var SHAMSI_MONTHS_ = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+  'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+function jDiv_(a, b) { return Math.trunc(a / b); }
+function jMod_(a, b) { return a - jDiv_(a, b) * b; }
+function jalCal_(jy) {
+  var bl = JALALI_BREAKS_.length, gy = jy + 621, leapJ = -14,
+    jp = JALALI_BREAKS_[0], jm, jump, leap, n, i;
+  for (i = 1; i < bl; i += 1) {
+    jm = JALALI_BREAKS_[i]; jump = jm - jp;
+    if (jy < jm) break;
+    leapJ += jDiv_(jump, 33) * 8 + jDiv_(jMod_(jump, 33), 4);
+    jp = jm;
+  }
+  n = jy - jp;
+  leapJ += jDiv_(n, 33) * 8 + jDiv_(jMod_(n, 33) + 3, 4);
+  if (jMod_(jump, 33) === 4 && jump - n === 4) leapJ += 1;
+  var leapG = jDiv_(gy, 4) - jDiv_((jDiv_(gy, 100) + 1) * 3, 4) - 150;
+  var march = 20 + leapJ - leapG;
+  if (jump - n < 6) n = n - jump + jDiv_(jump + 4, 33) * 33;
+  leap = jMod_(jMod_(n + 1, 33) - 1, 4);
+  if (leap === -1) leap = 4;
+  return { leap: leap, gy: gy, march: march };
+}
+function g2d_(gy, gm, gd) {
+  var d = jDiv_((gy + jDiv_(gm - 8, 6) + 100100) * 1461, 4) +
+    jDiv_(153 * jMod_(gm + 9, 12) + 2, 5) + gd - 34840408;
+  return d - jDiv_(jDiv_(gy + 100100 + jDiv_(gm - 8, 6), 100) * 3, 4) + 752;
+}
+function d2g_(jdn) {
+  var j = 4 * jdn + 139361631;
+  j += jDiv_(jDiv_(4 * jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+  var i = jDiv_(jMod_(j, 1461), 4) * 5 + 308;
+  var gd = jDiv_(jMod_(i, 153), 5) + 1;
+  var gm = jMod_(jDiv_(i, 153), 12) + 1;
+  var gy = jDiv_(j, 1461) - 100100 + jDiv_(8 - gm, 6);
+  return { gy: gy, gm: gm, gd: gd };
+}
+function gregorianToJalali_(gy, gm, gd) {
+  var jdn = g2d_(gy, gm, gd);
+  var jy = d2g_(jdn).gy - 621, r = jalCal_(jy);
+  var k = jdn - g2d_(r.gy, 3, r.march);
+  if (k >= 0) {
+    if (k <= 185) return { jy: jy, jm: 1 + jDiv_(k, 31), jd: jMod_(k, 31) + 1 };
+    k -= 186;
+  } else {
+    jy -= 1; k += 179;
+    if (r.leap === 1) k += 1;
+  }
+  return { jy: jy, jm: 7 + jDiv_(k, 30), jd: jMod_(k, 30) + 1 };
+}
+function pad2_(n) { return (n < 10 ? '0' : '') + n; }
+function faDigits_(s) {
+  return String(s).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
+}
+function shamsiFields_(gy, gm, gd) {
+  var j = gregorianToJalali_(gy, gm, gd);
+  return {
+    dateShamsi: j.jy + '/' + pad2_(j.jm) + '/' + pad2_(j.jd),
+    monthShamsi: j.jy + '-' + pad2_(j.jm),
+    monthNameShamsi: SHAMSI_MONTHS_[j.jm - 1] + ' ' + faDigits_(j.jy)
+  };
 }
