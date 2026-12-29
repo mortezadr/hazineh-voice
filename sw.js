@@ -2,12 +2,16 @@
 // App shell: network-first (updates appear on next online open), cache fallback offline.
 // Model + wasm files are cross-origin (GitHub) and cached explicitly by app.js in
 // "hazineh-models-v1"; keep that cache across shell updates.
-const CACHE = "hazineh-v20-pages";
+const CACHE = "hazineh-v21-pages";
 const KEEP = [CACHE, "hazineh-models-v1"];
 const SHELL = ["./", "index.html", "style.css", "app.js", "parser.js",
-  "manifest.webmanifest", "icon.svg"];
+  "manifest.webmanifest", "icon.svg", "apple-touch-icon.png",
+  "icon-192.png", "icon-512.png", "icon-maskable-512.png", "favicon-32.png"];
 self.addEventListener("install", ev => {
-  ev.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // Per-file add: a missing icon must not block the whole shell install.
+  ev.waitUntil(caches.open(CACHE)
+    .then(c => Promise.allSettled(SHELL.map(u => c.add(u))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", ev => {
   ev.waitUntil(caches.keys().then(keys =>
