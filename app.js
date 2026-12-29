@@ -307,10 +307,11 @@ function renderFixed() {
         `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button>`
       : `<button class="btn small ${due.paid ? "pay paid" : "primary pay"}" data-fpay="${f.id}">${due.paid ? "پرداخت شد ✅" : "پرداخت کردم"}</button>`;
     return `<div class="fixed-item${manage ? "" : " compact"}">
-      <div class="expense"><span class="e-title">${escapeHtml(f.title)}</span>` +
-      `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
-      `<span class="e-amount">${faNum(f.amount)} تومان</span>${actions}</div>
+      <div class="fixed-title">${escapeHtml(f.title)}</div>
+      <div class="fixed-sub"><span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
+      `<span class="e-amount">${faNum(f.amount)} تومان</span></div>
       <div class="fixed-meta">${status} · ${dueText}</div>
+      <div class="fixed-actions">${actions}</div>
     </div>`;
   };
   if (mainBox) {

@@ -165,16 +165,26 @@ form#fixed-form .preview-row{margin-bottom:0}
 #report h3{font-size:15px;margin:16px 0 6px;color:var(--teal-800)}
 /* ---------- fixed expenses ---------- */
 .fixed-summary{font-size:14px;color:var(--teal-800);line-height:1.95;margin-bottom:6px}
-.fixed-item{padding:12px 6px;border-bottom:1px solid #eef7f4}
+.fixed-item{padding:13px 6px;border-bottom:1px solid #eef7f4}
 .fixed-item:last-child{border-bottom:none}
-.fixed-item .expense{border-bottom:none;padding:0}
-.fixed-meta{font-size:13px;color:var(--muted);margin:5px 0 9px;line-height:1.85}
+/* عنوان قسط در خط کامل خودش؛ هیچ‌وقت بریده نمی‌شود */
+.fixed-title{font-size:16.5px;font-weight:800;color:var(--ink);line-height:1.9;
+  overflow-wrap:anywhere;word-break:break-word}
+.fixed-sub{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:5px}
+.fixed-sub .e-cat{font-size:12px;color:var(--teal-800);background:var(--teal-100);
+  padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:600}
+.fixed-sub .e-card{font-size:12px;color:#7c2d12;background:#ffedd5;
+  padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:700}
+.fixed-sub .e-amount{font-weight:800;white-space:nowrap;margin-inline-start:auto}
+.fixed-meta{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.85}
 .fixed-meta .overdue{color:var(--red);font-weight:800}
 .fixed-meta .paid{color:var(--teal-700);font-weight:800}
-.btn.pay{width:100%}
-.fixed-item.compact{padding:9px 4px}
-.fixed-item.compact .fixed-meta{margin:2px 0 0}
-.fixed-item.compact .btn.pay{width:auto;white-space:nowrap;padding:7px 14px}
+.fixed-actions{display:flex;gap:8px;margin-top:10px}
+.fixed-actions .e-del,.fixed-actions .e-edit{border:none;background:#f4faf8;border-radius:10px;
+  cursor:pointer;font-size:16px;padding:8px 12px;line-height:1}
+.fixed-actions .e-edit{color:var(--teal-700)}
+.btn.pay{width:100%;padding:11px 16px;font-size:14.5px}
+.fixed-item.compact{padding:12px 4px}
 .btn.pay.paid{background:#d1fae5;border-color:#6ee7b7;color:#065f46;box-shadow:none}
 /* ---------- misc ---------- */
 details summary{font-size:17.5px;font-weight:800;cursor:pointer;color:var(--teal-900);padding:2px 0}
