@@ -13,7 +13,8 @@
   var SCALES = { "هزار":1e3,"میلیون":1e6,"میلیارد":1e9,"بیلیون":1e9 };
   var STOP = { "هزینه":1,"برای":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
     "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1,
-    "درآمد":1,"داشتم":1,"واریز":1,"واریزی":1,"حسابم":1 };
+    "درآمد":1,"داشتم":1,"واریز":1,"واریزی":1,"حسابم":1,
+    "تاریخ":1,"تاریخش":1,"رو":1,"ثبت":1,"کن":1,"ماه":1 };
   // Detailed category set (Money Manager / Wallet / Spendee style).
   // Order in CAT_KEYS matters: specific categories before generic ones.
   var CATEGORY_META = [
@@ -192,8 +193,18 @@
     return matchKeys(title, CAT_KEYS) || "سایر";
   }
 
-  function parseExpenses(text) {
-    var tokens = tokenize(text);
+  function parseExpenses(text, now) {
+    var allTokens = tokenize(text);
+    var nowDate = now instanceof Date && isFinite(now) ? now : new Date();
+    // عبارت‌های تاریخ («سوم دی‌ماه هزار و چهارصد و پنج»، «دیروز») اول
+    // جدا می‌شوند تا نه مبلغ حساب شوند نه عنوان.
+    var dates = extractSpokenDates(allTokens, nowDate);
+    var removed = {};
+    dates.forEach(function (d) { for (var k = d.start; k < d.end; k++) removed[k] = true; });
+    var tokens = [], origIndex = [];
+    allTokens.forEach(function (t, idx) {
+      if (!removed[idx]) { tokens.push(t); origIndex.push(idx); }
+    });
     var amounts = [];
     for (var i = 0; i < tokens.length;) {
       var p = parseNumberAt(tokens, i);
@@ -224,6 +235,7 @@
       // segment after the next expense's title was split off).
       var context = (preTitle + " " + post.join(" ")).trim();
       var income = isIncomeContext(context);
+      var item;
       if (income) {
         var incCat = guessIncomeCategory(context);
         if (!title) {
@@ -231,11 +243,26 @@
             incCat === "هدیه و پاداش" ? "پاداش" :
             /واریز/.test(context) ? "واریزی" : "درآمد";
         }
-        results.push({ amount: amt.value, title: title, category: incCat, type: "income" });
+        item = { amount: amt.value, title: title, category: incCat, type: "income" };
       } else {
         if (!title) title = "هزینه";
-        results.push({ amount: amt.value, title: title, category: guessCategory(title), type: "expense" });
+        item = { amount: amt.value, title: title, category: guessCategory(title), type: "expense" };
       }
+      // نزدیک‌ترین عبارت تاریخ به این مبلغ؛ یک تاریخ برای همهٔ مبالغ جمله.
+      if (dates.length) {
+        var amtOrig = origIndex[amt.start], best = null, bestDist = Infinity;
+        dates.forEach(function (d) {
+          var dist = amtOrig < d.start ? d.start - amtOrig :
+            amtOrig >= d.end ? amtOrig - d.end + 1 : 0;
+          if (dist < bestDist) { bestDist = dist; best = d; }
+        });
+        item.dateISO = best.dateISO;
+        item.shamsi = { jy: best.jy, jm: best.jm, jd: best.jd };
+        item.dateLabel = best.dateLabel;
+        item.ts = best.ts;
+        if (best.invalid) item.dateInvalid = true;
+      }
+      results.push(item);
       preTitle = nextPre;
     }
     return results;
@@ -372,6 +399,123 @@
   }
 
 
+  /* ---------- تاریخ گفتاری شمسی ---------- */
+  function jalaliToGregorian(jy, jm, jd) { return d2g(j2d(jy, jm, jd)); }
+  function shamsiDateLabel(jy, jm, jd) {
+    return faDigits(jd) + " " + SHAMSI_MONTHS[jm - 1] + " " + faDigits(jy);
+  }
+  var ORDINALS = { "اول":1,"یکم":1,"دوم":2,"سوم":3,"چهارم":4,"پنجم":5,"ششم":6,
+    "هفتم":7,"هشتم":8,"نهم":9,"دهم":10,"یازدهم":11,"دوازدهم":12,"سیزدهم":13,
+    "چهاردهم":14,"پانزدهم":15,"شانزدهم":16,"هفدهم":17,"هجدهم":18,"نوزدهم":19,
+    "بیستم":20,"سی‌ام":30 };
+  var MONTH_ALIASES = { "اذر": "آذر", "ابان": "آبان" };
+  function monthAt(tokens, i) {
+    // «دی» / «دیماه» / «دی ماه» / «ماه دی» -> {jm, end} یا null
+    var t = tokens[i];
+    if (t === "ماه" && i + 1 < tokens.length) {
+      var inner = monthAt(tokens, i + 1);
+      if (inner) return { jm: inner.jm, end: inner.end };
+      return null;
+    }
+    var name = MONTH_ALIASES[t] || t;
+    var jm = SHAMSI_MONTHS.indexOf(name) + 1;
+    if (jm) {
+      var end = i + 1;
+      if (tokens[end] === "ماه") end++;
+      return { jm: jm, end: end };
+    }
+    if (t && t.length > 3 && t.slice(-3) === "ماه") {
+      var base = t.slice(0, -3);
+      jm = SHAMSI_MONTHS.indexOf(MONTH_ALIASES[base] || base) + 1;
+      if (jm) return { jm: jm, end: i + 1 };
+    }
+    return null;
+  }
+  function dayAt(tokens, i) {
+    // روز: رقمی، ترتیبی («سوم»، «بیست و یکم»، «سی ام») یا عددی («بیست و پنج»)
+    var t = tokens[i];
+    if (t === undefined) return null;
+    // «بیست و یکم» / «سی و یکم»
+    if ((t === "بیست" || t === "سی") && tokens[i + 1] === "و" &&
+        tokens[i + 2] in ORDINALS && ORDINALS[tokens[i + 2]] < 10)
+      return { day: (t === "بیست" ? 20 : 30) + ORDINALS[tokens[i + 2]], end: i + 3 };
+    if (t === "سی" && tokens[i + 1] === "ام") return { day: 30, end: i + 2 };
+    if (t in ORDINALS) return { day: ORDINALS[t], end: i + 1 };
+    if (isDigitToken(t)) {
+      var v = digitValue(t);
+      if (v >= 1 && v <= 31) return { day: v, end: i + 1 };
+      return null;
+    }
+    var p = parseNumberAt(tokens, i);
+    if (p && p.value >= 1 && p.value <= 31) return { day: p.value, end: p.end };
+    return null;
+  }
+  function yearAt(tokens, i) {
+    // سال بعد از ماه: «۱۴۰۵» یا «هزار و چهارصد و پنج»؛ اگر بعدش تومان
+    // باشد مبلغ است نه سال («سوم دی هزار و چهارصد و پنج تومن بنزین»).
+    var j = i;
+    if (tokens[j] === "سال") j++;
+    // طولانی‌ترین پیشوندی که دقیقاً یک سال معتبر است؛ تا «۱۴۰۵ صد هزار»
+    // سال ۱۴۰۵ + مبلغ صد هزار خوانده شود، نه مبلغ ۱٬۵۰۵٬۰۰۰.
+    for (var k = Math.min(tokens.length, j + 9); k > j; k--) {
+      var slice = tokens.slice(j, k);
+      var p = parseNumberAt(slice, 0);
+      if (!p || p.end !== slice.length || p.value < 1300 || p.value > 1500) continue;
+      if (tokens[k] === "تومان" || tokens[k] === "تومن" || tokens[k] === "تومانی")
+        return null;
+      return { year: p.value, end: k };
+    }
+    return null;
+  }
+  function makeSpokenDate(start, end, jy, jm, jd, nowDate) {
+    var invalid = !(jd >= 1 && jd <= shamsiMonthDays(jy, jm));
+    if (invalid) { // تاریخ نامعتبر: امروز، با پرچم تا در پیش‌نمایش دیده شود
+      var t = gregorianToJalali(nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate());
+      jy = t.jy; jm = t.jm; jd = t.jd;
+    }
+    var g = jalaliToGregorian(jy, jm, jd);
+    var d = new Date(g.gy, g.gm - 1, g.gd,
+      nowDate.getHours(), nowDate.getMinutes(), nowDate.getSeconds());
+    return { start: start, end: end, jy: jy, jm: jm, jd: jd, invalid: invalid,
+      dateISO: g.gy + "-" + pad2(g.gm) + "-" + pad2(g.gd),
+      dateLabel: shamsiDateLabel(jy, jm, jd), ts: d.getTime() };
+  }
+  function extractSpokenDates(tokens, nowDate) {
+    var todayJ = gregorianToJalali(nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate());
+    var RELATIVE = { "امروز": 0, "دیروز": -1, "پریروز": -2, "فردا": 1 };
+    var out = [];
+    for (var i = 0; i < tokens.length;) {
+      var t = tokens[i];
+      if (t === "پس" && tokens[i + 1] === "فردا") {
+        var g2 = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + 2);
+        var j2 = gregorianToJalali(g2.getFullYear(), g2.getMonth() + 1, g2.getDate());
+        out.push(makeSpokenDate(i, i + 2, j2.jy, j2.jm, j2.jd, nowDate));
+        i += 2; continue;
+      }
+      if (t in RELATIVE) {
+        var g = new Date(nowDate.getFullYear(), nowDate.getMonth(),
+          nowDate.getDate() + RELATIVE[t]);
+        var j = gregorianToJalali(g.getFullYear(), g.getMonth() + 1, g.getDate());
+        out.push(makeSpokenDate(i, i + 1, j.jy, j.jm, j.jd, nowDate));
+        i++; continue;
+      }
+      var day = dayAt(tokens, i);
+      if (day) {
+        var mon = monthAt(tokens, day.end);
+        if (mon) {
+          var yr = yearAt(tokens, mon.end);
+          // بدون سال: سال شمسی جاری (حتی اگر تاریخ در آینده باشد)
+          out.push(makeSpokenDate(i, yr ? yr.end : mon.end,
+            yr ? yr.year : todayJ.jy, mon.jm, day.day, nowDate));
+          i = yr ? yr.end : mon.end;
+          continue;
+        }
+      }
+      i++;
+    }
+    return out;
+  }
+
   /* ---------- هزینه‌های ثابت ماهانه (توابع خالص) ---------- */
   function shamsiMonthKey(jy, jm) { return jy + "-" + pad2(jm); }
   function normalizeDueDay(v) {
@@ -469,7 +613,7 @@
     return { news: news, updates: updates, deletes: q.deletes.slice() };
   }
 
-  var api = { shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);

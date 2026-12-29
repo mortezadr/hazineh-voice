@@ -52,6 +52,9 @@ form#manual-form { display: grid; gap: 8px; }
 .btn.primary { background: #0f766e; color: #fff; font-weight: 700; }
 .btn.small { padding: 6px 12px; font-size: 13px; }
 .btn.danger { border-color: #fca5a5; color: #dc2626; }
+.p-date-row { align-items: center; }
+.p-date-label { flex: 1; font-size: 1.05em; }
+.p-date-warn { color: #b45309; font-size: .92em; margin-bottom: 8px; }
 .preview-actions { display: flex; gap: 8px; margin-top: 10px; }
 .preview-actions .btn { flex: 1; }
 .totals { display: flex; gap: 10px; margin-bottom: 14px; }

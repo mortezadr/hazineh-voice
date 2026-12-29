@@ -2,7 +2,7 @@
 // App shell: network-first (updates appear on next online open), cache fallback offline.
 // Model + wasm files are cross-origin (GitHub) and cached explicitly by app.js in
 // "hazineh-models-v1"; keep that cache across shell updates.
-const CACHE = "hazineh-v19-pages";
+const CACHE = "hazineh-v20-pages";
 const KEEP = [CACHE, "hazineh-models-v1"];
 const SHELL = ["./", "index.html", "style.css", "app.js", "parser.js",
   "manifest.webmanifest", "icon.svg"];

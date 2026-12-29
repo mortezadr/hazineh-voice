@@ -429,6 +429,11 @@ function showPreview(items, transcript) {
       `<div>«${escapeHtml(transcript)}»<br>دوباره بگو، مثلاً: «دویست هزار تومن هزینه سیب» یا دستی ثبت کن.</div></div>`;
     return;
   }
+  const todayISO = (() => { const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); })();
+  const shamsiLabelOf = iso => { const [y, m, dd] = iso.split("-").map(Number);
+    const j = window.HazinehParser.gregorianToJalali(y, m, dd);
+    return window.HazinehParser.shamsiDateLabel(j.jy, j.jm, j.jd); };
   box.innerHTML = items.map((it, i) => `
     <div class="preview-card" data-i="${i}">
       <div class="p-head">✅ این ${it.type === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟</div>
@@ -440,6 +445,11 @@ function showPreview(items, transcript) {
         <select class="p-type" aria-label="نوع">${typeOptions(it.type)}</select>
         <select class="p-category">${catOptions(it.category, it.type)}</select>
       </div>
+      <div class="preview-row p-date-row">
+        <span class="p-date-label">📅 تاریخ: <strong>${escapeHtml(it.dateLabel || shamsiLabelOf(todayISO))}</strong></span>
+        <input class="p-date" type="date" value="${it.dateISO || todayISO}" aria-label="تاریخ ثبت">
+      </div>
+      ${it.dateInvalid ? `<div class="p-date-warn">⚠️ تاریخی که گفتی معتبر نبود؛ فعلاً امروز گذاشتم، می‌تونی عوضش کنی.</div>` : ""}
       <div class="preview-actions">
         <button class="btn primary p-save">ثبت کن</button>
         <button class="btn danger p-skip">نمی‌خوام</button>
@@ -453,12 +463,23 @@ function showPreview(items, transcript) {
       card.querySelector(".p-head").textContent =
         `✅ این ${t === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟`;
     };
+    card.querySelector(".p-date").onchange = ev => {
+      if (ev.target.value)
+        card.querySelector(".p-date-label strong").textContent = shamsiLabelOf(ev.target.value);
+    };
     card.querySelector(".p-save").onclick = () => {
       const amount = parseInt(card.querySelector(".p-amount").value, 10);
       const title = card.querySelector(".p-title").value.trim();
       if (!amount || !title) return;
-      addExpense(amount, title, card.querySelector(".p-category").value, card.querySelector(".p-type").value);
-      card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان</div>`;
+      const dv = card.querySelector(".p-date").value;
+      let extra;
+      if (dv && dv !== todayISO) {
+        const [y, m, dd] = dv.split("-").map(Number);
+        const now = new Date();
+        extra = { ts: new Date(y, m - 1, dd, now.getHours(), now.getMinutes(), now.getSeconds()).getTime() };
+      }
+      addExpense(amount, title, card.querySelector(".p-category").value, card.querySelector(".p-type").value, extra);
+      card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان${dv ? " — 📅 " + escapeHtml(shamsiLabelOf(dv)) : ""}</div>`;
     };
     card.querySelector(".p-skip").onclick = () => card.remove();
   });
