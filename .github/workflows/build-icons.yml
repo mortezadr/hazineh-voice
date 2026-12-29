@@ -1,0 +1,35 @@
+# آیکون‌های PNG برنامه از فایل‌های متنی icons-src/*.b64 ساخته می‌شوند
+# (ابزار انتشار فقط فایل متنی می‌فرستد؛ این گردش‌کار آن‌ها را به PNG
+# تبدیل و در مخزن ثبت می‌کند تا GitHub Pages سروشان کند.)
+name: Build PWA icons
+on:
+  push:
+    paths:
+      - "icons-src/**"
+      - ".github/workflows/build-icons.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode icons
+        run: |
+          for f in icons-src/*.png.b64; do
+            out="$(basename "$f" .b64)"
+            base64 -d "$f" > "$out"
+            echo "built $out ($(stat -c%s "$out") bytes)"
+          done
+      - name: Commit icons
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apple-touch-icon.png icon-192.png icon-512.png icon-maskable-512.png favicon-32.png
+          if git diff --cached --quiet; then
+            echo "icons unchanged"
+          else
+            git commit -m "Build PWA icons from icons-src [skip ci]"
+            git push
+          fi
