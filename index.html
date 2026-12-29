@@ -75,6 +75,19 @@
     <div id="fixed-list"></div>
     <p id="fixed-empty" class="empty">هنوز هزینه ثابتی ثبت نشده.</p>
   </section>
+  <section class="card" id="cards-card">
+    <h2>💳 کارت‌های من</h2>
+    <p class="hint">کارت‌هات رو اینجا اضافه، حذف یا تغییر نام بده. با صدا هم می‌تونی بگی «دو میلیون تومن از کارت ملت». تغییر نام روی همهٔ هزینه‌های قبلی هم اعمال می‌شه.</p>
+    <div id="cards-list"></div>
+    <form id="card-form">
+      <input id="card-name" type="text" placeholder="نام کارت جدید (مثلاً ملت)" autocomplete="off" maxlength="30">
+      <div class="preview-actions">
+        <button type="submit" class="btn primary" id="card-submit">افزودن کارت</button>
+        <button type="button" class="btn" id="card-cancel" hidden>انصراف از ویرایش</button>
+      </div>
+    </form>
+    <div id="cards-status" class="status"></div>
+  </section>
   <section class="card">
     <div class="row">
       <h2>🧾 هزینه‌ها و درآمدها</h2>
@@ -113,7 +126,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۲۸</p>
+    نسخه ۲۹</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>

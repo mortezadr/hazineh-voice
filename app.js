@@ -24,9 +24,18 @@ const typeOptions = sel =>
   `<option value="expense" ${sel !== "income" ? "selected" : ""}>💸 هزینه</option>` +
   `<option value="income" ${sel === "income" ? "selected" : ""}>💰 درآمد</option>`;
 
-/* ---------- کارت بانکی (حقوق / فارس کارت) ---------- */
-const CARDS = window.HazinehParser.CARDS;
-const normalizeCard = c => window.HazinehParser.normalizeCard(c);
+/* ---------- کارت‌های بانکی (قابل سفارشی‌سازی) ---------- */
+const P_ = window.HazinehParser;
+const CARDS_KEY = "hazineh-cards-v1";
+const loadCards = () => { try { const v = JSON.parse(localStorage.getItem(CARDS_KEY));
+  return Array.isArray(v) ? P_.normalizeCards(v) : P_.CARDS.slice(); }
+  catch { return P_.CARDS.slice(); } };
+let cardsList = loadCards();
+let backupDirty = false; // کارت‌ها/هزینه‌های ثابت عوض شده‌اند و باید پشتیبان بروند
+const saveCards = () => { try { localStorage.setItem(CARDS_KEY, JSON.stringify(cardsList)); } catch {} };
+// فقط کارت‌های فهرست کاربر معتبرند؛ برای نمایش، نام تمیز کافی است.
+const normalizeCard = c => P_.normalizeCard(c, cardsList);
+const displayCard = c => P_.cleanCardName(c);
 const LAST_CARD_KEY = "hazineh-last-card-v1";
 const loadLastCard = () => { try { return normalizeCard(localStorage.getItem(LAST_CARD_KEY)); } catch { return ""; } };
 const saveLastCard = c => { try { localStorage.setItem(LAST_CARD_KEY, normalizeCard(c)); } catch {} };
@@ -34,7 +43,7 @@ const saveLastCard = c => { try { localStorage.setItem(LAST_CARD_KEY, normalizeC
 const cardChipsHtml = (sel, cls) =>
   `<div class="card-chips ${cls || ""}" data-value="${escapeHtml(normalizeCard(sel))}" role="group" aria-label="کارت">` +
   `<span class="card-chips-label">💳 کارت:</span>` +
-  CARDS.map(c => `<button type="button" class="card-chip${normalizeCard(sel) === c ? " selected" : ""}" data-card="${c}">${c}</button>`).join("") +
+  cardsList.map(c => `<button type="button" class="card-chip${normalizeCard(sel) === c ? " selected" : ""}" data-card="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("") +
   `<button type="button" class="card-chip${!normalizeCard(sel) ? " selected" : ""}" data-card="">بدون کارت</button></div>`;
 function bindCardChips(box) {
   if (!box) return;
@@ -43,8 +52,8 @@ function bindCardChips(box) {
     box.querySelectorAll(".card-chip").forEach(x => x.classList.toggle("selected", x === b));
   });
 }
-const cardChipHtml = e => normalizeCard(e && e.card)
-  ? `<span class="e-card">💳 ${escapeHtml(normalizeCard(e.card))}</span>` : "";
+const cardChipHtml = e => displayCard(e && e.card)
+  ? `<span class="e-card">💳 ${escapeHtml(displayCard(e.card))}</span>` : "";
 
 /* ---------- storage ---------- */
 const LS_KEY = "hazineh-expenses-v1";
@@ -178,6 +187,13 @@ const faPct = n => Number(n.toFixed(1)).toLocaleString("fa-IR") + "٪";
 const currentShamsi = () => { const d = new Date();
   return window.HazinehParser.gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
 let reportMonth = (() => { const j = currentShamsi(); return { jy: j.jy, jm: j.jm }; })();
+function cardTotalsLine(totals) {
+  const names = cardsList.concat(Object.keys(totals || {}).filter(c => !cardsList.includes(c)))
+    .filter(c => totals && totals[c] > 0);
+  if (!names.length) return "";
+  return `<p class="report-cards-line">💳 ` + names.map(c =>
+    `هزینه از کارت ${escapeHtml(c)}: <strong>${faNum(totals[c])} تومان</strong>`).join(" · ") + `</p>`;
+}
 function renderReport() {
   const box = $("report"); if (!box) return;
   const r = window.HazinehParser.monthlyReport(expenses, reportMonth.jy, reportMonth.jm, new Date());
@@ -215,7 +231,7 @@ function renderReport() {
       ${r.largest ? `<div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>` : ""}
     </div>
     <p class="report-compare">${compare}</p>
-    ${(r.cardTotals["حقوق"] || r.cardTotals["فارس کارت"]) ? `<p class="report-cards-line">💳 هزینه از کارت حقوق: <strong>${faNum(r.cardTotals["حقوق"])} تومان</strong> · از فارس کارت: <strong>${faNum(r.cardTotals["فارس کارت"])} تومان</strong></p>` : ""}
+    ${cardTotalsLine(r.cardTotals)}
     ${r.count ? `<h3>هزینه‌ها به تفکیک دسته</h3>${bars}<h3>۵ هزینه بزرگ ماه</h3>${top}` : `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`}`;
 }
 $("r-prev").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, -1); renderReport(); };
@@ -294,7 +310,7 @@ function renderFixed() {
     if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
     fixedItems = fixedItems.filter(x => x.id !== f.id);
     if (editingFixedId === f.id) resetFixedForm();
-    saveFixed(fixedItems); renderFixed(); autoSyncSheet();
+    saveFixed(fixedItems); backupDirty = true; renderFixed(); autoSyncSheet();
   });
   box.querySelectorAll("[data-fedit]").forEach(b => b.onclick = () => {
     const f = fixedItems.find(x => x.id === b.dataset.fedit);
@@ -351,8 +367,95 @@ $("fixed-form").addEventListener("submit", ev => {
     if (card) item.card = card;
     fixedItems.push(item);
   }
-  saveFixed(fixedItems); resetFixedForm(); renderFixed(); autoSyncSheet();
+  saveFixed(fixedItems); backupDirty = true; resetFixedForm(); renderFixed(); autoSyncSheet();
 });
+
+/* ---------- مدیریت کارت‌ها (افزودن/تغییر نام/حذف) ---------- */
+let editingCardName = null;
+const cardsStatus = msg => { const el = $("cards-status"); if (el) el.textContent = msg; };
+// کارتِ موردهای موجود که در فهرست نیست (مثلاً بعد از بازیابی) اضافه می‌شود.
+function ensureCardsFromData() {
+  [...expenses, ...fixedItems].forEach(e => {
+    const c = displayCard(e && e.card);
+    if (c && !cardsList.includes(c) && cardsList.length < P_.MAX_CARDS) cardsList.push(c);
+  });
+}
+function refreshCardSelectors() {
+  const m = $("m-card"), f = $("f-card");
+  if (m) { const cur = m.querySelector(".card-chips");
+    m.innerHTML = cardChipsHtml(cur ? cur.dataset.value : loadLastCard(), "m-card-chips");
+    bindCardChips(m.querySelector(".card-chips")); }
+  if (f && !editingFixedId) { const cur = f.querySelector(".card-chips");
+    f.innerHTML = cardChipsHtml(cur ? cur.dataset.value : loadLastCard(), "f-card-chips");
+    bindCardChips(f.querySelector(".card-chips")); }
+}
+function renderCardsSettings() {
+  const box = $("cards-list"); if (!box) return;
+  box.innerHTML = cardsList.length ? cardsList.map(c => `
+    <div class="expense"><span class="e-title">💳 ${escapeHtml(c)}</span>
+    <button class="e-edit" data-cedit="${escapeHtml(c)}" title="تغییر نام کارت">✎</button>
+    <button class="e-del" data-cdel="${escapeHtml(c)}" title="حذف کارت">🗑️</button></div>`).join("")
+    : `<p class="empty">کارتی نداری؛ پایین یکی اضافه کن.</p>`;
+  box.querySelectorAll("[data-cedit]").forEach(b => b.onclick = () => {
+    editingCardName = b.dataset.cedit;
+    $("card-name").value = editingCardName;
+    $("card-submit").textContent = "ذخیره نام جدید";
+    $("card-cancel").hidden = false;
+    $("card-name").focus();
+  });
+  box.querySelectorAll("[data-cdel]").forEach(b => b.onclick = () => {
+    const name = b.dataset.cdel;
+    if (!confirm(`کارت «${name}» حذف بشه؟\nهزینه‌ها و هزینه‌های ثابتِ این کارت «بدون کارت» می‌شن.`)) return;
+    changeCard(name, "");
+  });
+}
+function resetCardForm() {
+  editingCardName = null;
+  $("card-name").value = "";
+  $("card-submit").textContent = "افزودن کارت";
+  $("card-cancel").hidden = true;
+}
+// تغییر نام (newName) یا حذف (newName خالی) روی همهٔ موردها اعمال و
+// برای موردهای همگام‌شده، ویرایش در صف شیت گذاشته می‌شود.
+function changeCard(oldName, newName) {
+  const P = window.HazinehParser;
+  const res = newName ? P.renameCard(cardsList, oldName, newName)
+                      : P.removeCard(cardsList, oldName);
+  if (res.error) { cardsStatus("⚠️ " + res.error); return false; }
+  cardsList = res.cards; saveCards();
+  const applied = P.applyCardChange(expenses, oldName, newName);
+  expenses = applied.entries; saveExpenses(expenses);
+  let q = loadPending();
+  applied.changedIds.forEach(id => { q = P.queueAfterEdit(q, id, wasSynced(id)); });
+  savePending(q);
+  fixedItems = P.applyCardChange(fixedItems, oldName, newName).entries;
+  saveFixed(fixedItems);
+  if (loadLastCard() === "" && newName) saveLastCard(newName);
+  try { if (P.cleanCardName(localStorage.getItem(LAST_CARD_KEY)) === P.cleanCardName(oldName))
+    localStorage.setItem(LAST_CARD_KEY, newName || ""); } catch {}
+  backupDirty = true;
+  resetCardForm(); renderCardsSettings(); refreshCardSelectors(); renderList();
+  cardsStatus(newName ? `✅ نام کارت شد «${newName}» و روی همهٔ موردها اعمال شد.`
+                      : `✅ کارت «${oldName}» حذف شد؛ موردهایش بدون کارت شدن.`);
+  autoSyncSheet();
+  return true;
+}
+(function initCardsSettings() {
+  ensureCardsFromData(); saveCards();
+  renderCardsSettings(); refreshCardSelectors();
+  $("card-cancel").onclick = resetCardForm;
+  $("card-form").addEventListener("submit", ev => {
+    ev.preventDefault();
+    const name = $("card-name").value.trim();
+    if (editingCardName) { changeCard(editingCardName, name); return; }
+    const res = window.HazinehParser.addCard(cardsList, name);
+    if (res.error) { cardsStatus("⚠️ " + res.error); return; }
+    cardsList = res.cards; saveCards(); backupDirty = true;
+    resetCardForm(); renderCardsSettings(); refreshCardSelectors();
+    cardsStatus(`✅ کارت «${cardsList[cardsList.length - 1]}» اضافه شد؛ با صدا هم می‌تونی بگی «از کارت ${cardsList[cardsList.length - 1]}».`);
+    autoSyncSheet();
+  });
+})();
 
 /* ---------- Google Sheets sync (Apps Script Web App) ---------- */
 const SHEET_CFG_KEY = "hazineh-sheet-config-v1";
@@ -388,7 +491,7 @@ async function syncToSheet(manual) {
   }
   const plan = window.HazinehParser.syncPlan(expenses, [...loadSyncedIds()], loadPending());
   const pendingCount = plan.news.length + plan.updates.length + plan.deletes.length;
-  if (!pendingCount && !manual) return true;
+  if (!pendingCount && !manual && !backupDirty) return true;
   // Manual sync posts even with nothing pending, so the script can
   // migrate/backfill Shamsi columns on older sheets.
   if (!navigator.onLine) {
@@ -409,6 +512,7 @@ async function syncToSheet(manual) {
         deletes: plan.deletes,
         // پشتیبان هزینه‌های ثابت؛ اسکریپت در برگهٔ جداگانه نگهشان
         // می‌دارد تا موقع بازیابی از شیت برگردند.
+        cards: cardsList.slice(),
         fixedExpenses: fixedItems.map(f => ({ id: f.id,
           title: window.HazinehParser.sheetTitle(f.title, f.card),
           amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
@@ -423,6 +527,7 @@ async function syncToSheet(manual) {
     plan.updates.forEach(e => synced.add(e.id));
     plan.deletes.forEach(id => synced.delete(id));
     saveSyncedIds(synced);
+    backupDirty = false;
     // فقط تغییراتی که همین حالا فرستاده شدن از صف پاک می‌شن؛
     // اگه وسط همگام‌سازی ویرایش/حذف تازه‌ای شده باشه، توی صف می‌مونه.
     const sentU = new Set(plan.updates.map(e => String(e.id)));
@@ -493,6 +598,14 @@ async function restoreFromSheet() {
     const mergedFixed = P.mergeRestoredFixed(fixedItems, data.fixedExpenses || []);
     fixedItems = mergedFixed.items;
     saveFixed(fixedItems);
+    // کارت‌ها: فهرست پشتیبان شیت (اسکریپت ۲۰) مبناست؛ کارت ناشناخته‌ای
+    // که در پسوند عنوان‌ها هست هم خودکار به فهرست اضافه می‌شود.
+    if (Array.isArray(data.cards)) cardsList = P.normalizeCards(data.cards);
+    [...(merged.cards || []), ...(mergedFixed.cards || [])].forEach(c => {
+      if (!cardsList.includes(c) && cardsList.length < P.MAX_CARDS) cardsList.push(c);
+    });
+    ensureCardsFromData();
+    saveCards(); renderCardsSettings(); refreshCardSelectors();
     renderList();
     sheetStatus(`♻️ بازیابی انجام شد: ${faNum(merged.added)} هزینه/درآمد` +
       (mergedFixed.added ? ` و ${faNum(mergedFixed.added)} هزینه ثابت` : "") +
@@ -530,12 +643,12 @@ async function restoreFromSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 19)
+        if (data.version >= 20)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۱۹) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۲۰) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -751,7 +864,7 @@ function onWorker(ev) {
     renderTranscript();
   } else if (m.type === "stopped") {
     const text = finalText();
-    showPreview(window.HazinehParser.parseExpenses(text), text);
+    showPreview(window.HazinehParser.parseExpenses(text, new Date(), cardsList), text);
   } else if (m.type === "error") {
     $("model-status").textContent = "⚠️ خطا: " + m.text;
   }

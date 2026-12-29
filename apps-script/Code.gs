@@ -34,12 +34,15 @@
 // از شیت» در برنامه همهٔ ردیف‌های «هزینه‌ها» را برمی‌گرداند.
 // هزینه‌های ثابت ماهانه هم با هر همگام‌سازی در برگهٔ جداگانهٔ
 // «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند.
+// نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) هم در
+// برگهٔ «کارت‌ها» پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
+// عنوان است، مثل «بنزین (کارت ملت)».
 //
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 19;
+var SCRIPT_VERSION = 20;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -47,6 +50,8 @@ var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', '
   'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
 var FIXED_SHEET_NAME = 'هزینه‌های ثابت';
 var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید'];
+var CARDS_SHEET_NAME = 'کارت‌ها';
+var CARDS_HEADERS = ['نام کارت'];
 var INCOME_CATS_ = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
   'اجاره دریافتی', 'کار جانبی', 'سایر درآمد'];
 
@@ -228,12 +233,19 @@ function doPost(e) {
         try { fixedBackedUp = backupFixed_(body.fixedExpenses); }
         catch (e) { fixedBackedUp = null; }
       }
+      // پشتیبان نام کارت‌ها؛ best-effort مثل هزینه‌های ثابت.
+      var cardsBackedUp = null;
+      if (Array.isArray(body.cards)) {
+        try { cardsBackedUp = backupCards_(body.cards); }
+        catch (e) { cardsBackedUp = null; }
+      }
 
       return jsonOut_({
         ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
         migrated: layout.migrated, repaired: layout.repaired,
         columnsAdded: layout.columnsAdded || [],
         fixedBackedUp: fixedBackedUp,
+        cardsBackedUp: cardsBackedUp,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {
@@ -278,8 +290,11 @@ function restoreData_(sheet, layout) {
   }
   var fixed = [];
   try { fixed = readFixed_(); } catch (e) { fixed = []; }
+  var cards = null;
+  try { cards = readCards_(); } catch (e) { cards = null; }
   return { ok: true, version: SCRIPT_VERSION, action: 'restore',
-           entries: entries, fixedExpenses: fixed, total: entries.length };
+           entries: entries, fixedExpenses: fixed, cards: cards,
+           total: entries.length };
 }
 
 // هزینه‌های ثابت در برگهٔ سادهٔ جداگانه («هزینه‌های ثابت») نگه
@@ -337,6 +352,53 @@ function readFixed_() {
     out.push({ id: id, title: title, amount: Math.round(amount),
       category: String(row[idx['دسته']] || '').trim() || 'سایر',
       dueDay: (due >= 1 && due <= 31) ? due : null });
+  });
+  return out;
+}
+
+// نام کارت‌ها در برگهٔ سادهٔ «کارت‌ها» نگه داشته می‌شوند و با هر
+// همگام‌سازی کل محتوایش جایگزین می‌شود (حذف کارت در برنامه، از
+// پشتیبان هم حذفش می‌کند). برگهٔ خالی یعنی کاربر کارتی ندارد.
+function cleanCardName_(c) {
+  c = String(c == null ? '' : c).replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/‌/g, ' ').replace(/\s+/g, ' ').trim();
+  if (c === 'فارسکارت' || c === 'کارت فارس') c = 'فارس کارت';
+  if (c.indexOf('کارت ') === 0) c = c.slice(5).trim();
+  if (!c || c === 'بدون کارت' || c.length > 30 || /[()：:]/.test(c)) return '';
+  return c;
+}
+function backupCards_(list) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CARDS_SHEET_NAME);
+  if (!sheet) sheet = ss.insertSheet(CARDS_SHEET_NAME);
+  var rows = [CARDS_HEADERS.slice()], seen = {};
+  (list || []).forEach(function (c) {
+    var n = cleanCardName_(c);
+    if (n && !seen[n] && rows.length <= 10) { seen[n] = true; rows.push([n]); }
+  });
+  var oldLast = sheet.getLastRow();
+  sheet.getRange(1, 1, rows.length, 1).setValues(rows);
+  if (oldLast > rows.length) {
+    var blank = [];
+    for (var i = rows.length; i < oldLast; i++) blank.push(['']);
+    sheet.getRange(rows.length + 1, 1, blank.length, 1).setValues(blank);
+  }
+  try { sheet.getRange(1, 1, 1, 1).setFontWeight('bold'); } catch (e) {}
+  try { sheet.setFrozenRows(1); } catch (e) {}
+  return rows.length - 1;
+}
+// null یعنی برگهٔ کارت‌ها هنوز ساخته نشده (اسکریپت تازه نصب شده)؛
+// آرایهٔ خالی یعنی کاربر همهٔ کارت‌ها را حذف کرده است.
+function readCards_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CARDS_SHEET_NAME);
+  if (!sheet) return null;
+  if (sheet.getLastRow() < 2) return [];
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+  var out = [], seen = {};
+  data.forEach(function (row) {
+    var n = cleanCardName_(row[0]);
+    if (n && !seen[n]) { seen[n] = true; out.push(n); }
   });
   return out;
 }

@@ -193,68 +193,139 @@
     return matchKeys(title, CAT_KEYS) || "سایر";
   }
 
-  /* ---------- کارت بانکی (حقوق / فارس کارت) ---------- */
-  var CARDS = ["حقوق", "فارس کارت"];
-  function normalizeCard(c) {
-    c = String(c || "").replace(/‌/g, " ").trim();
+  /* ---------- کارت بانکی (قابل سفارشی‌سازی) ---------- */
+  var CARDS = ["حقوق", "فارس کارت"]; // پیش‌فرض؛ کاربر می‌تواند عوضشان کند
+  var MAX_CARDS = 10;
+  // نام کارت تمیز می‌شود: نیم‌فاصله و فاصله‌های اضافه حذف، پیشوند
+  // «کارت» برداشته می‌شود (پسوند شیت خودش «(کارت …)» است) و
+  // شکل‌های شناخته‌شده به شکل استاندارد برمی‌گردند. نام نامعتبر -> ""
+  function cleanCardName(c) {
+    c = String(c == null ? "" : c).replace(/ي/g, "ی").replace(/ك/g, "ک")
+      .replace(/‌/g, " ").replace(/\s+/g, " ").trim();
     if (c === "فارسکارت" || c === "کارت فارس") c = "فارس کارت";
-    if (c === "کارت حقوق") c = "حقوق";
-    return CARDS.indexOf(c) !== -1 ? c : "";
+    if (c.indexOf("کارت ") === 0) c = c.slice(5).trim();
+    if (!c || c === "بدون کارت" || c.length > 30 || /[()：:]/.test(c)) return "";
+    return c;
   }
-  // عبارت کارت در جمله: «از کارت حقوق»، «با فارس کارت»، «کارت فارس»…
+  // فهرست کارت‌ها معتبر و بدون تکراری؛ ورودی نامعتبر -> پیش‌فرض‌ها.
+  // فهرست خالیِ صریح ([]) یعنی کاربر همهٔ کارت‌ها را حذف کرده.
+  function normalizeCards(list) {
+    if (!Array.isArray(list)) return CARDS.slice();
+    var out = [];
+    list.forEach(function (c) {
+      var n = cleanCardName(c);
+      if (n && out.indexOf(n) === -1 && out.length < MAX_CARDS) out.push(n);
+    });
+    return out;
+  }
+  // با فهرست: فقط کارت‌های همان فهرست؛ بدون فهرست: رفتار قدیمی
+  // (فقط دو کارت پیش‌فرض) تا تست‌ها و داده‌های قبلی نشکنند.
+  function normalizeCard(c, cards) {
+    var n = cleanCardName(c);
+    if (!n) return "";
+    var list = Array.isArray(cards) ? normalizeCards(cards) : CARDS;
+    return list.indexOf(n) !== -1 ? n : "";
+  }
+  // افزودن/تغییر نام/حذف کارت روی فهرست؛ نتیجه {cards, error}
+  function addCard(list, name) {
+    var cards = normalizeCards(list), n = cleanCardName(name);
+    if (!n) return { cards: cards, error: "نام کارت معتبر نیست." };
+    if (cards.indexOf(n) !== -1) return { cards: cards, error: "این کارت از قبل هست." };
+    if (cards.length >= MAX_CARDS) return { cards: cards, error: "حداکثر " + MAX_CARDS + " کارت می‌شود داشت." };
+    return { cards: cards.concat([n]), error: "" };
+  }
+  function renameCard(list, oldName, newName) {
+    var cards = normalizeCards(list), o = cleanCardName(oldName), n = cleanCardName(newName);
+    if (cards.indexOf(o) === -1) return { cards: cards, error: "این کارت پیدا نشد." };
+    if (!n) return { cards: cards, error: "نام کارت معتبر نیست." };
+    if (n !== o && cards.indexOf(n) !== -1) return { cards: cards, error: "این کارت از قبل هست." };
+    return { cards: cards.map(function (c) { return c === o ? n : c; }), error: "" };
+  }
+  function removeCard(list, name) {
+    var cards = normalizeCards(list), n = cleanCardName(name);
+    return { cards: cards.filter(function (c) { return c !== n; }), error: "" };
+  }
+  // تغییر نام/حذف کارت روی موردها اعمال می‌شود (خالص؛ ورودی دست نمی‌خورد):
+  // rename: کارت قدیمی -> جدید؛ delete (newName خالی): بدون کارت.
+  // شناسهٔ موردهای عوض‌شده برگردانده می‌شود تا برای شیت صف شوند.
+  function applyCardChange(entries, oldName, newName) {
+    var o = cleanCardName(oldName), n = cleanCardName(newName), changed = [];
+    var out = (entries || []).map(function (e) {
+      if (!e || cleanCardName(e.card) !== o) return e;
+      var copy = Object.assign({}, e);
+      if (n) copy.card = n; else delete copy.card;
+      if (copy.id != null) changed.push(String(copy.id));
+      return copy;
+    });
+    return { entries: out, changedIds: changed };
+  }
+  // عبارت کارت در جمله برای هر کارتِ فهرست: «از کارت ملت»، «با ملت»،
+  // «از ملت»، «کارت ملت»، «فارس کارت»… طولانی‌ترین تطابق برنده است.
   // «از حقوق» فقط در بافت هزینه‌ای کارت حساب می‌شود تا «حقوق گرفتم»
   // (درآمد) اشتباهی کارت نگیرد.
-  function extractCards(tokens) {
-    var out = [];
+  function extractCards(tokens, cards) {
+    var list = normalizeCards(cards);
     var expenseCtx = tokens.some(function (t) {
       return ["خرج", "خریدم", "خریدیم", "زدم", "دادم", "پرداخت", "هزینه", "برداشتم", "کم"].indexOf(t) !== -1;
     });
     var incomeCtx = tokens.some(function (t) {
       return ["گرفتم", "واریز", "واریزی", "درآمد", "دریافتی"].indexOf(t) !== -1;
     });
+    // شکل‌های گفتاری هر کارت: [توکن‌ها, نیاز به حرف اضافه/«کارت»؟]
+    var forms = [];
+    list.forEach(function (name) {
+      var nt = tokenize(name);
+      forms.push({ card: name, toks: ["کارت"].concat(nt), bare: true });
+      forms.push({ card: name, toks: nt, bare: nt.length > 1 });
+      if (nt.length > 1) forms.push({ card: name, toks: [nt.join("")], bare: true });
+      if (name === "فارس کارت") forms.push({ card: name, toks: ["کارت", "فارس"], bare: true });
+      if (nt[nt.length - 1] !== "کارت")
+        forms.push({ card: name, toks: nt.concat(["کارت"]), bare: true });
+    });
+    forms.sort(function (a, b) { return b.toks.length - a.toks.length; });
+    var out = [];
     for (var i = 0; i < tokens.length;) {
-      var t = tokens[i], t1 = tokens[i + 1], t2 = tokens[i + 2];
-      var prep = (t === "از" || t === "با") ? 1 : 0;
-      var a = tokens[i + prep], b = tokens[i + prep + 1];
-      // «از کارت فارس کارت»: طولانی‌ترین شکل اول
-      if (a === "کارت" && b === "فارس" && tokens[i + prep + 2] === "کارت") {
-        out.push({ card: "فارس کارت", start: i, end: i + prep + 3 }); i += prep + 3; continue;
+      var prep = (tokens[i] === "از" || tokens[i] === "با" || tokens[i] === "به") ? 1 : 0;
+      var best = null;
+      for (var f = 0; f < forms.length; f++) {
+        var form = forms[f];
+        if (!prep && !form.bare) continue;
+        var at = i + prep, ok = true;
+        for (var j = 0; j < form.toks.length; j++)
+          if (tokens[at + j] !== form.toks[j]) { ok = false; break; }
+        if (!ok) continue;
+        // «از حقوق» بدون واژهٔ «کارت»: فقط هزینه‌ای
+        if (form.card === "حقوق" && prep && form.toks.length === 1 &&
+            !(expenseCtx && !incomeCtx)) continue;
+        if (!best || prep + form.toks.length > best.end - best.start)
+          best = { card: form.card, start: i, end: i + prep + form.toks.length };
       }
-      if (a === "کارت" && b === "حقوق") {
-        out.push({ card: "حقوق", start: i, end: i + prep + 2 }); i += prep + 2; continue;
-      }
-      if ((a === "فارس" && b === "کارت") || (a === "کارت" && b === "فارس") || a === "فارسکارت") {
-        var len = a === "فارسکارت" ? 1 : 2;
-        out.push({ card: "فارس کارت", start: i, end: i + prep + len }); i += prep + len; continue;
-      }
-      if (t === "از" && t1 === "حقوق" && expenseCtx && !incomeCtx) {
-        out.push({ card: "حقوق", start: i, end: i + 2 }); i += 2; continue;
-      }
-      i++;
+      if (best) { out.push(best); i = best.end; } else i++;
     }
     return out;
   }
   // شیت ستون جدا برای کارت ندارد (جدول تایپ‌شده ۹ستونه)؛ کارت به‌صورت
-  // پسوند عنوان فرستاده می‌شود: «بنزین (کارت حقوق)».
+  // پسوند عنوان فرستاده می‌شود: «بنزین (کارت ملت)».
   function sheetTitle(title, card) {
     var clean = parseSheetTitle(title).title;
-    var c = normalizeCard(card);
+    var c = cleanCardName(card);
     return c ? clean + " (کارت " + c + ")" : clean;
   }
   function parseSheetTitle(title) {
     var t = String(title || "").trim();
-    var m = t.match(/^(.*?)\s*\(کارت (حقوق|فارس کارت)\)\s*$/);
+    var m = t.match(/^(.*?)\s*\(کارت ([^()]+)\)\s*$/);
     if (!m) return { title: t, card: "" };
-    return { title: m[1].trim(), card: m[2] };
+    var c = cleanCardName(m[2]);
+    return c ? { title: m[1].trim(), card: c } : { title: t, card: "" };
   }
 
-  function parseExpenses(text, now) {
+  function parseExpenses(text, now, cards) {
     var allTokens = tokenize(text);
     var nowDate = now instanceof Date && isFinite(now) ? now : new Date();
     // عبارت‌های تاریخ («سوم دی‌ماه هزار و چهارصد و پنج»، «دیروز») اول
     // جدا می‌شوند تا نه مبلغ حساب شوند نه عنوان.
     var dates = extractSpokenDates(allTokens, nowDate);
-    var cards = extractCards(allTokens);
+    var cards = extractCards(allTokens, cards);
     var removed = {};
     dates.forEach(function (d) { for (var k = d.start; k < d.end; k++) removed[k] = true; });
     cards.forEach(function (d) { for (var k = d.start; k < d.end; k++) removed[k] = true; });
@@ -319,11 +390,19 @@
         item.ts = best.ts;
         if (best.invalid) item.dateInvalid = true;
       }
-      // نزدیک‌ترین عبارت کارت به این مبلغ؛ یک کارت برای همهٔ مبالغ جمله.
+      // کارتِ هر مبلغ: اول کارتِ بعد از مبلغ (تا مبلغ بعدی)، بعد
+      // کارتِ قبل از مبلغ (از مبلغ قبلی)؛ وگرنه نزدیک‌ترین کارت
+      // (یک کارت برای همهٔ مبالغ جمله).
       if (cards.length) {
-        var amtCenter = (origIndex[amt.start] + origIndex[amt.end - 1]) / 2;
+        var amtFrom = origIndex[amt.start], amtTo = origIndex[amt.end - 1] + 1;
+        var prevTo = a > 0 ? origIndex[amounts[a - 1].end - 1] + 1 : 0;
+        var nextFrom = a + 1 < amounts.length ? origIndex[amounts[a + 1].start] : Infinity;
+        var after = cards.filter(function (d) { return d.start >= amtTo && d.start < nextFrom; });
+        var before = cards.filter(function (d) { return d.end <= amtFrom && d.end > prevTo; });
+        var pool = after.length ? after : before.length ? before : cards;
+        var amtCenter = (amtFrom + amtTo - 1) / 2;
         var bestCard = null, bestCardDist = Infinity;
-        cards.forEach(function (d) {
+        pool.forEach(function (d) {
           var dist = Math.abs((d.start + d.end - 1) / 2 - amtCenter);
           if (dist < bestCardDist) { bestCardDist = dist; bestCard = d; }
         });
@@ -434,10 +513,9 @@
       return { category: c, total: byCat[c], percent: total ? byCat[c] * 100 / total : 0 };
     }).sort(function (a, b) { return b.total - a.total; });
     var cardTotals = {};
-    CARDS.forEach(function (c) { cardTotals[c] = 0; });
     inMonth.forEach(function (e) {
-      var c = normalizeCard(e.card);
-      if (c) cardTotals[c] += e.amount;
+      var c = cleanCardName(e.card);
+      if (c) cardTotals[c] = (cardTotals[c] || 0) + e.amount;
     });
     var sorted = inMonth.slice().sort(function (a, b) { return b.amount - a.amount; });
     var daysInMonth = shamsiMonthDays(jy, jm);
@@ -702,7 +780,7 @@
     var entry = { id: String(r.id), amount: amount, title: parsed.title,
       category: normalizeCategory(r.category) || (type === "income" ? "سایر درآمد" : "سایر"),
       type: type, ts: ts };
-    var card = normalizeCard(r.card) || parsed.card;
+    var card = cleanCardName(r.card) || parsed.card;
     if (card) entry.card = card;
     return entry;
   }
@@ -722,7 +800,10 @@
       if (byId[e.id]) { skipped++; return; }
       byId[e.id] = true; out.push(e); added++;
     });
-    return { entries: out, added: added, skipped: skipped, restoredIds: restoredIds };
+    var foundCards = [];
+    out.forEach(function (e) { var c = cleanCardName(e.card);
+      if (c && foundCards.indexOf(c) === -1) foundCards.push(c); });
+    return { entries: out, added: added, skipped: skipped, restoredIds: restoredIds, cards: foundCards };
   }
   function mergeRestoredFixed(local, restored) {
     var byId = {}, out = [];
@@ -739,12 +820,15 @@
       var item = { id: String(r.id), title: parsedF.title, amount: amount,
         category: normalizeCategory(r.category) || "سایر",
         dueDay: normalizeDueDay(r.dueDay) };
-      var cardF = normalizeCard(r.card) || parsedF.card;
+      var cardF = cleanCardName(r.card) || parsedF.card;
       if (cardF) item.card = cardF;
       out.push(item);
       added++;
     });
-    return { items: out, added: added, skipped: skipped };
+    var foundCardsF = [];
+    out.forEach(function (f) { var c = cleanCardName(f.card);
+      if (c && foundCardsF.indexOf(c) === -1) foundCardsF.push(c); });
+    return { items: out, added: added, skipped: skipped, cards: foundCardsF };
   }
 
   /* ---------- قالب‌بندی مبلغ (جداکنندهٔ هزارگان) ---------- */
@@ -768,7 +852,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  var api = { CARDS: CARDS, normalizeCard: normalizeCard, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
