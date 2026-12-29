@@ -670,7 +670,10 @@ const REQUIRED_SCRIPT_VERSION =
     window.HazinehAppsScript && window.HazinehAppsScript.version) || 22;
 const SCRIPT_CHECK_KEY = "hazineh-script-version-check-v1";
 const SCRIPT_DISMISSED_KEY = "hazineh-script-update-dismissed-v1";
-const SCRIPT_CHECK_THROTTLE_MS = 6 * 60 * 60 * 1000;
+// فاصلهٔ بررسی خودکار به وضعیت بستگی دارد (parser.js): قدیمی/نامشخص
+// تقریباً هر بازشدن، به‌روز هر ۶ ساعت. قبلاً همیشه ۶ ساعت بود و اگر
+// کاربر با همان آدرس قبلی Deploy تازه می‌کرد، هشدار نسخهٔ قبلی
+// (مثلاً ۱۹) ساعت‌ها کهنه می‌ماند.
 const loadScriptCheck = () => {
   try { return JSON.parse(localStorage.getItem(SCRIPT_CHECK_KEY)) || {}; }
   catch { return {}; }
@@ -721,6 +724,17 @@ function renderScriptUpdate() {
   }
   return st;
 }
+function clearScriptCheck() {
+  try {
+    localStorage.removeItem(SCRIPT_CHECK_KEY);
+    localStorage.removeItem(SCRIPT_DISMISSED_KEY);
+  } catch {}
+  return renderScriptUpdate();
+}
+// پاسخ GET سلامت اسکریپت نباید از کش مرورگر بیاید؛ وگرنه بعد از
+// Deploy تازه هم نسخهٔ قبلی خوانده می‌شود.
+const scriptHealthUrl = url =>
+  url + (url.includes("?") ? "&" : "?") + "_hazineh_check=" + Date.now();
 function noteDeployedScriptVersion(version, url) {
   const v = window.HazinehParser.normalizeScriptVersion(version);
   const cfg = loadSheetCfg();
@@ -739,19 +753,25 @@ async function checkScriptVersion(force) {
   if (!cfg.url || !cfg.token || !navigator.onLine || scriptVersionCheckRunning)
     return scriptUpdateState();
   const chk = loadScriptCheck();
+  const throttleMs = window.HazinehParser.scriptCheckThrottleMs(
+    deployedScriptVersion(), REQUIRED_SCRIPT_VERSION);
   if (!force && chk.url === cfg.url && chk.checkedAt &&
-      Date.now() - chk.checkedAt < SCRIPT_CHECK_THROTTLE_MS)
+      Date.now() - chk.checkedAt < throttleMs)
     return scriptUpdateState();
   scriptVersionCheckRunning = true;
   try {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
     try {
-      const r = await fetch(cfg.url, { method: "GET", mode: "cors",
-        ...(ctrl ? { signal: ctrl.signal } : {}) });
+      const r = await fetch(scriptHealthUrl(cfg.url),
+        { method: "GET", mode: "cors", cache: "no-store",
+          ...(ctrl ? { signal: ctrl.signal } : {}) });
       const data = await r.json().catch(() => null);
-      if (r.ok && data && data.ok && data.service === "hazineh-voice")
-        noteDeployedScriptVersion(data.version, cfg.url);
+      if (r.ok && data && data.ok && data.service === "hazineh-voice") {
+        if (data.version != null)
+          noteDeployedScriptVersion(data.version, cfg.url);
+        else clearScriptCheck(); // نسخه نامشخص: هشدار کهنه نماند
+      }
       // پاسخ نامعتبر/نسخهٔ نامشخص: سکوت؛ هشدار اشتباه نمی‌سازیم.
     } finally { if (timer) clearTimeout(timer); }
   } catch {
@@ -769,7 +789,25 @@ function openScriptGuide() {
 (function initScriptUpdateBanner() {
   const guideBtn = $("script-update-guide");
   const dismissBtn = $("script-update-dismiss");
+  const recheckBtn = $("script-update-recheck");
   if (guideBtn) guideBtn.onclick = openScriptGuide;
+  if (recheckBtn) recheckBtn.onclick = async () => {
+    recheckBtn.disabled = true;
+    const label = recheckBtn.textContent;
+    recheckBtn.textContent = "در حال بررسی…";
+    try {
+      const st = await checkScriptVersion(true);
+      if (st.status === "current")
+        sheetStatus(`✅ اسکریپت به‌روز است (نسخه اسکریپت: ${faNum(st.deployed)}).`);
+      else if (st.status === "update")
+        sheetStatus(`⚠️ هنوز نسخه ${faNum(st.deployed)} پاسخ می‌دهد؛ ` +
+          "اگر Deploy تازه کرده‌ای، آدرس ‎/exec‎ جدید را در اتصال گوگل‌شیت ذخیره کن و دوباره بررسی کن.");
+    } finally {
+      recheckBtn.disabled = false;
+      recheckBtn.textContent = label;
+      renderScriptUpdate();
+    }
+  };
   if (dismissBtn) dismissBtn.onclick = () => {
     try { localStorage.setItem(SCRIPT_DISMISSED_KEY,
       String(REQUIRED_SCRIPT_VERSION)); } catch {}
@@ -960,29 +998,45 @@ async function restoreFromSheet() {
     ev.preventDefault();
     const url = $("s-url").value.trim(), token = $("s-token").value.trim();
     if (!url || !token) { sheetStatus("⚠️ آدرس و رمز هر دو لازمن."); return; }
-    const prevCfg = loadSheetCfg();
     localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
-    if (prevCfg.url !== url) {
-      // Deploy تازه یعنی نسخهٔ متصل باید از نو خوانده شود و ردکردن
-      // بنر برای آدرس قبلی، این آدرس را ساکت نمی‌کند.
-      try {
-        localStorage.removeItem(SCRIPT_CHECK_KEY);
-        localStorage.removeItem(SCRIPT_DISMISSED_KEY);
-      } catch {}
-    }
-    sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
+    // هر ذخیره یعنی نسخهٔ متصل باید از نو خوانده شود؛ حتی اگر آدرس
+    // همان قبلی باشد (Deploy تازه روی همان ‎/exec‎). اول هشدار کهنه
+    // پاک می‌شود، بعد بلافاصله بررسی تازه انجام می‌شود.
+    clearScriptCheck();
+    sheetStatus("✅ اتصال ذخیره شد؛ در حال بررسی نسخه اسکریپت…");
     renderRestoreBanner();
-    checkScriptVersion(true).catch(() => {});
+    checkScriptVersion(true).then(st => {
+      if (st.status === "current")
+        sheetStatus(`✅ اتصال ذخیره شد و اسکریپت به‌روزه (نسخه اسکریپت: ${faNum(st.deployed)}).`);
+      else if (st.status === "update")
+        sheetStatus(`✅ اتصال ذخیره شد، ولی اسکریپت هنوز نسخه ${faNum(st.deployed)} پاسخ می‌ده ` +
+          `(آخرین نسخه ${faNum(st.required)}).`);
+      else
+        sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
+    }).catch(() => {});
   });
   $("s-test").onclick = async () => {
     const url = $("s-url").value.trim() || loadSheetCfg().url;
     if (!url) { sheetStatus("⚠️ اول آدرس Web App رو وارد کن."); return; }
     sheetStatus("در حال تست اتصال…");
     try {
-      const r = await fetch(url, { method: "GET", mode: "cors" });
+      const r = await fetch(scriptHealthUrl(url),
+        { method: "GET", mode: "cors", cache: "no-store" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        const st = noteDeployedScriptVersion(data.version, url);
+        // تست موفق روی آدرس تازه یعنی همان آدرس، اتصال فعلی است؛
+        // ذخیره‌اش می‌کنیم تا بنر و وضعیت تنظیمات همان لحظه به‌روز
+        // شوند، حتی اگر «ذخیره اتصال» زده نشده باشد.
+        const cfg = loadSheetCfg();
+        const token = $("s-token").value.trim() || cfg.token;
+        if (token && (cfg.url !== url || cfg.token !== token)) {
+          localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
+          if (cfg.url !== url) clearScriptCheck();
+          renderRestoreBanner();
+        }
+        const st = data.version != null
+          ? noteDeployedScriptVersion(data.version, url)
+          : clearScriptCheck();
         if (st.status === "current")
           sheetStatus(`✅ اتصال برقراره و اسکریپت به‌روزه (نسخه اسکریپت: ${faNum(st.deployed)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else if (st.status === "update")
