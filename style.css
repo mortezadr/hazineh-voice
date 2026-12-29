@@ -108,7 +108,9 @@ h2{margin:0 0 12px;font-size:17.5px;font-weight:800;color:var(--teal-900)}
   color:#fff;font-weight:800;box-shadow:0 4px 12px rgba(13,148,136,.28)}
 .expense .e-card{font-size:12px;color:#7c2d12;background:#ffedd5;
   padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:700}
-.report-cards-line{text-align:center;font-size:14px;margin:0 0 14px;color:var(--teal-800);line-height:1.9}
+.report-cards-line{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;font-size:13px;margin:0 0 14px;color:var(--teal-800)}
+.rcl-title{font-weight:700}
+.rcl-chip{background:var(--teal-50);border:1px solid var(--teal-100);border-radius:999px;padding:3px 10px;white-space:nowrap}
 .preview-actions{display:flex;gap:8px;margin-top:10px}
 .preview-actions .btn{flex:1}
 /* ---------- forms & buttons ---------- */
@@ -166,6 +168,8 @@ form#fixed-form .preview-row{margin-bottom:0}
 .report-cards>div{text-align:center;background:var(--teal-50);border:1px solid var(--teal-100);
   border-radius:16px;padding:12px 6px}
 .report-cards strong{font-size:16px;display:block;margin-top:3px}
+.report-cards .t-label{color:var(--teal-700);font-weight:700;font-size:13px}
+.report-cards .t-sub{display:block;font-size:10px;color:#7a9a93;margin-top:1px;line-height:1.6}
 .report-compare{text-align:center;font-size:14px;margin:4px 0 14px;color:var(--teal-800);line-height:1.9}
 .report-compare .up{color:var(--red);font-weight:800}
 .report-compare .down{color:var(--teal-700);font-weight:800}

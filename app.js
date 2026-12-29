@@ -225,8 +225,8 @@ function cardTotalsLine(totals) {
   const names = cardsList.concat(Object.keys(totals || {}).filter(c => !cardsList.includes(c)))
     .filter(c => totals && totals[c] > 0);
   if (!names.length) return "";
-  return `<p class="report-cards-line">💳 ` + names.map(c =>
-    `هزینه از کارت ${escapeHtml(c)}: <strong>${faNum(totals[c])} تومان</strong>`).join(" · ") + `</p>`;
+  return `<div class="report-cards-line"><span class="rcl-title">💳 هزینه به تفکیک کارت</span>` + names.map(c =>
+    `<span class="rcl-chip">${escapeHtml(c)}: <strong>${faNum(totals[c])} تومان</strong></span>`).join("") + `</div>`;
 }
 function renderReport() {
   const box = $("report"); if (!box) return;
@@ -256,13 +256,13 @@ function renderReport() {
     `<span class="e-amount">${faNum(e.amount)} <span class="e-unit">تومان</span></span></div>`).join("");
   box.innerHTML = `
     <div class="report-cards">
-      <div><span class="t-label">💰 درآمد ماه</span><strong class="pos">${faNum(r.incomeTotal)} تومان</strong></div>
-      <div><span class="t-label">💸 هزینه ماه</span><strong>${faNum(r.total)} تومان</strong></div>
-      <div><span class="t-label">مانده ماه</span><strong class="${r.balance < 0 ? "neg" : "pos"}">${r.balance < 0 ? "−" : ""}${faNum(Math.abs(r.balance))} تومان</strong></div>
-      <div><span class="t-label">نرخ پس‌انداز</span><strong>${r.savingsRate == null ? "—" : faPct(r.savingsRate)}</strong></div>
-      <div><span class="t-label">تعداد هزینه</span><strong>${faNum(r.count)}</strong></div>
-      <div><span class="t-label">میانگین روزانه هزینه</span><strong>${faNum(Math.round(r.dailyAverage))} تومان</strong></div>
-      ${r.largest ? `<div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>` : ""}
+      <div><span class="t-label">💰 درآمد ماه</span><span class="t-sub">جمع درآمدهای این ماه</span><strong class="pos">${faNum(r.incomeTotal)} تومان</strong></div>
+      <div><span class="t-label">💸 هزینه ماه</span><span class="t-sub">جمع هزینه‌های این ماه</span><strong>${faNum(r.total)} تومان</strong></div>
+      <div><span class="t-label">مانده ماه</span><span class="t-sub">درآمد منهای هزینه</span><strong class="${r.balance < 0 ? "neg" : "pos"}">${r.balance < 0 ? "−" : ""}${faNum(Math.abs(r.balance))} تومان</strong></div>
+      <div><span class="t-label">نرخ پس‌انداز</span><span class="t-sub">درصد درآمد خرج‌نشده</span><strong>${r.savingsRate == null ? "—" : faPct(r.savingsRate)}</strong></div>
+      <div><span class="t-label">تعداد هزینه</span><span class="t-sub">تعداد هزینه‌های ثبت‌شده</span><strong>${faNum(r.count)}</strong></div>
+      <div><span class="t-label">میانگین روزانه هزینه</span><span class="t-sub">هزینه تقسیم بر روزهای گذشته</span><strong>${faNum(Math.round(r.dailyAverage))} تومان</strong></div>
+      ${r.largest ? `<div><span class="t-label">بزرگ‌ترین هزینه</span><span class="t-sub">گران‌ترین هزینه تکی ماه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>` : ""}
     </div>
     <p class="report-compare">${compare}</p>
     ${cardTotalsLine(r.cardTotals)}
