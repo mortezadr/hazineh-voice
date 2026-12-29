@@ -37,6 +37,25 @@
       <button type="submit" class="btn primary" id="m-submit">ثبت هزینه</button>
     </form>
   </section>
+  <section class="card" id="fixed-card">
+    <h2>🔁 هزینه‌های ثابت</h2>
+    <p class="hint">اقساط و هزینه‌های هرماهه رو اینجا ثبت کن؛ هر وقت پرداخت کردی، روی «پرداخت کردم» بزن تا از حسابت کم بشه.</p>
+    <form id="fixed-form">
+      <input id="f-title" type="text" placeholder="عنوان (مثلاً قسط رسالت)" autocomplete="off">
+      <input id="f-amount" type="number" inputmode="numeric" placeholder="مبلغ به تومان" min="1">
+      <div class="preview-row">
+        <select id="f-category" aria-label="دسته"></select>
+        <input id="f-due" type="number" inputmode="numeric" min="1" max="31" placeholder="روز سررسید (اختیاری)">
+      </div>
+      <div class="preview-actions">
+        <button type="submit" class="btn primary" id="f-submit">افزودن هزینه ثابت</button>
+        <button type="button" class="btn" id="f-cancel" hidden>انصراف از ویرایش</button>
+      </div>
+    </form>
+    <div id="fixed-summary" class="fixed-summary"></div>
+    <div id="fixed-list"></div>
+    <p id="fixed-empty" class="empty">هنوز هزینه ثابتی ثبت نشده.</p>
+  </section>
   <section class="card">
     <div class="totals">
       <div><span class="t-label">💰 درآمد این ماه</span><strong id="month-income" class="pos">۰ تومان</strong></div>
@@ -78,7 +97,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۱۸</p>
+    نسخه ۱۹</p>
   </footer>
 </main>
 <script src="parser.js"></script>

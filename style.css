@@ -101,3 +101,13 @@ footer a { color: #0f766e; }
 .expense.income .e-amount { color: #0f766e; }
 .expense.income .e-cat { background: #d1fae5; }
 .totals strong { font-size: 15px; }
+form#fixed-form { display: grid; gap: 8px; margin-bottom: 10px; }
+form#fixed-form .preview-row { margin-bottom: 0; }
+.fixed-summary { font-size: 14px; color: #115e59; line-height: 1.9; margin-bottom: 6px; }
+.fixed-item { padding: 10px 4px; border-bottom: 1px solid #f0fdfa; }
+.fixed-item .expense { border-bottom: none; padding: 0; }
+.fixed-meta { font-size: 13px; color: #5f8a86; margin: 4px 0 8px; line-height: 1.8; }
+.fixed-meta .overdue { color: #dc2626; font-weight: 700; }
+.fixed-meta .paid { color: #0f766e; font-weight: 700; }
+.btn.pay { width: 100%; }
+.btn.pay.paid { background: #d1fae5; border-color: #6ee7b7; color: #065f46; }

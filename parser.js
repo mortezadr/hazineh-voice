@@ -372,6 +372,61 @@
   }
 
 
+  /* ---------- هزینه‌های ثابت ماهانه (توابع خالص) ---------- */
+  function shamsiMonthKey(jy, jm) { return jy + "-" + pad2(jm); }
+  function normalizeDueDay(v) {
+    var n = parseInt(v, 10);
+    return isFinite(n) && n >= 1 && n <= 31 ? n : null;
+  }
+  // هزینه پرداخت‌شده این هزینه ثابت در ماه شمسی مشخص (اگر باشد).
+  // paidMonth روی هزینه ثبت می‌شود؛ برای داده قدیمی از تاریخ هزینه خوانده می‌شود.
+  function fixedPaidEntry(expenses, fixedId, jy, jm) {
+    var key = shamsiMonthKey(jy, jm), found = null;
+    (expenses || []).forEach(function (e) {
+      if (!e || String(e.fixedId) !== String(fixedId) || entryType(e) !== "expense") return;
+      var match = e.paidMonth ? e.paidMonth === key : (function () {
+        if (!isFinite(e.ts)) return false;
+        var j = expenseShamsi(e); return j.jy === jy && j.jm === jm;
+      })();
+      if (match) found = e;
+    });
+    return found;
+  }
+  // سررسید جاری/بعدی: اگر این ماه پرداخت شده، سررسید ماه بعد؛ اگر روز
+  // سررسید گذشته و پرداخت نشده، همان تاریخ این ماه با overdue=true.
+  // روز ۳۱ در ماه ۳۰روزه به روز آخر ماه محدود می‌شود.
+  function nextFixedDue(fixed, expenses, now) {
+    var d = now || new Date();
+    var cur = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    var paid = !!fixedPaidEntry(expenses, fixed && fixed.id, cur.jy, cur.jm);
+    var dueDay = normalizeDueDay(fixed && fixed.dueDay);
+    var target = paid ? shiftShamsiMonth(cur.jy, cur.jm, 1) : { jy: cur.jy, jm: cur.jm };
+    var jd = dueDay ? Math.min(dueDay, shamsiMonthDays(target.jy, target.jm)) : null;
+    return {
+      paid: paid, jy: target.jy, jm: target.jm, jd: jd,
+      monthKey: shamsiMonthKey(target.jy, target.jm),
+      monthName: SHAMSI_MONTHS[target.jm - 1] + " " + faDigits(target.jy),
+      dateLabel: jd ? faDigits(jd) + " " + SHAMSI_MONTHS[target.jm - 1] + " " + faDigits(target.jy) : null,
+      overdue: !paid && !!jd && cur.jd > jd
+    };
+  }
+  function fixedSummary(fixedItems, expenses, now) {
+    var d = now || new Date();
+    var cur = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    var total = 0, paidTotal = 0, remaining = 0, paidCount = 0;
+    (fixedItems || []).forEach(function (f) {
+      if (!f || !isFinite(f.amount)) return;
+      total += f.amount;
+      var paid = fixedPaidEntry(expenses, f.id, cur.jy, cur.jm);
+      if (paid) { paidCount++; paidTotal += isFinite(paid.amount) ? paid.amount : f.amount; }
+      else remaining += f.amount;
+    });
+    return { total: total, paidTotal: paidTotal, remaining: remaining,
+      count: (fixedItems || []).length, paidCount: paidCount,
+      monthKey: shamsiMonthKey(cur.jy, cur.jm),
+      monthName: SHAMSI_MONTHS[cur.jm - 1] + " " + faDigits(cur.jy) };
+  }
+
   /* ---------- صف همگام‌سازی حذف/ویرایش با گوگل‌شیت (توابع خالص) ---------- */
   function normalizeQueue(q) {
     var out = { updates: [], deletes: [] };
@@ -414,7 +469,7 @@
     return { news: news, updates: updates, deletes: q.deletes.slice() };
   }
 
-  var api = { normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);

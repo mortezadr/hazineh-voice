@@ -24,8 +24,8 @@ const loadPending = () => { try { return window.HazinehParser.normalizeQueue(JSO
 const savePending = q => localStorage.setItem(PENDING_KEY, JSON.stringify(window.HazinehParser.normalizeQueue(q)));
 const wasSynced = id => loadSyncedIds().has(id);
 
-function addExpense(amount, title, category, type) {
-  expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, type: type === "income" ? "income" : "expense", ts: Date.now() });
+function addExpense(amount, title, category, type, extra) {
+  expenses.push(Object.assign({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, type: type === "income" ? "income" : "expense", ts: Date.now() }, extra || {}));
   saveExpenses(expenses); renderList();
   autoSyncSheet(); // non-blocking; silent if not configured/offline
 }
@@ -75,6 +75,7 @@ function renderList() {
     autoSyncSheet();
   });
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => showEditForm(b.dataset.edit));
+  renderFixed();
   renderReport();
 }
 
@@ -202,6 +203,96 @@ $("export").onclick = () => {
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = "hazineh.csv"; a.click(); URL.revokeObjectURL(a.href);
 };
+
+/* ---------- هزینه‌های ثابت ماهانه (اقساط و…) ---------- */
+const FIXED_KEY = "hazineh-fixed-v1";
+const loadFixed = () => { try { return JSON.parse(localStorage.getItem(FIXED_KEY)) || []; } catch { return []; } };
+const saveFixed = list => localStorage.setItem(FIXED_KEY, JSON.stringify(list));
+let fixedItems = loadFixed();
+let editingFixedId = null;
+
+function renderFixed() {
+  const box = $("fixed-list"); if (!box) return;
+  const P = window.HazinehParser, now = new Date();
+  const s = P.fixedSummary(fixedItems, expenses, now);
+  $("fixed-empty").hidden = fixedItems.length > 0;
+  $("fixed-summary").innerHTML = fixedItems.length
+    ? `مجموع هزینه‌های ثابت ماه: <strong>${faNum(s.total)} تومان</strong><br>` +
+      `این ماه (${s.monthName}): پرداخت‌شده <strong class="pos">${faNum(s.paidTotal)} تومان</strong> · ` +
+      `باقی‌مانده <strong>${faNum(s.remaining)} تومان</strong> (${faNum(s.paidCount)} از ${faNum(s.count)})`
+    : "";
+  box.innerHTML = fixedItems.map(f => {
+    const due = P.nextFixedDue(f, expenses, now);
+    const status = due.paid
+      ? `<span class="paid">پرداخت‌شده ✅</span>`
+      : due.overdue ? `<span class="overdue">⚠️ سررسید گذشته، در انتظار پرداخت</span>` : `در انتظار پرداخت`;
+    const dueText = due.dateLabel
+      ? `${due.paid ? "سررسید بعدی" : "سررسید"}: ${due.dateLabel}`
+      : `سررسید: ${due.monthName} (روز مشخص نشده)`;
+    return `<div class="fixed-item">
+      <div class="expense"><span class="e-title">${escapeHtml(f.title)}</span>` +
+      `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` +
+      `<span class="e-amount">${faNum(f.amount)} تومان</span>` +
+      `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
+      `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button></div>
+      <div class="fixed-meta">${status} · ${dueText}</div>
+      <button class="btn ${due.paid ? "pay paid" : "primary pay"}" data-fpay="${f.id}">${due.paid ? "پرداخت شد ✅" : "پرداخت کردم"}</button>
+    </div>`;
+  }).join("");
+  box.querySelectorAll("[data-fpay]").forEach(b => b.onclick = () => payFixed(b.dataset.fpay));
+  box.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => {
+    const f = fixedItems.find(x => x.id === b.dataset.fdel);
+    if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
+    fixedItems = fixedItems.filter(x => x.id !== f.id);
+    if (editingFixedId === f.id) resetFixedForm();
+    saveFixed(fixedItems); renderFixed();
+  });
+  box.querySelectorAll("[data-fedit]").forEach(b => b.onclick = () => {
+    const f = fixedItems.find(x => x.id === b.dataset.fedit);
+    if (!f) return;
+    editingFixedId = f.id;
+    $("f-title").value = f.title; $("f-amount").value = f.amount;
+    $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
+    $("f-due").value = f.dueDay || "";
+    $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
+    $("f-cancel").hidden = false;
+    $("fixed-card").scrollIntoView({ behavior: "smooth" });
+  });
+}
+function payFixed(id) {
+  const f = fixedItems.find(x => x.id === id);
+  if (!f) return;
+  const P = window.HazinehParser, now = new Date();
+  const j = P.gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+  const paid = P.fixedPaidEntry(expenses, f.id, j.jy, j.jm);
+  if (paid && !confirm(`«${f.title}» این ماه قبلاً پرداخت شده. دوباره پرداخت ثبت بشه؟`)) return;
+  // پرداخت = یک هزینه عادی امروز؛ مثل بقیه با شیت همگام می‌شود.
+  addExpense(f.amount, f.title, f.category, "expense",
+    { fixedId: f.id, paidMonth: P.shamsiMonthKey(j.jy, j.jm) });
+}
+function resetFixedForm() {
+  editingFixedId = null;
+  $("f-title").value = ""; $("f-amount").value = ""; $("f-due").value = "";
+  $("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+  $("f-submit").textContent = "افزودن هزینه ثابت";
+  $("f-cancel").hidden = true;
+}
+$("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+$("f-cancel").onclick = resetFixedForm;
+$("fixed-form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  const title = $("f-title").value.trim(), amount = parseInt($("f-amount").value, 10);
+  if (!title || !amount) return;
+  const dueDay = window.HazinehParser.normalizeDueDay($("f-due").value);
+  if (editingFixedId) {
+    const f = fixedItems.find(x => x.id === editingFixedId);
+    if (f) Object.assign(f, { title, amount, category: $("f-category").value, dueDay });
+  } else {
+    fixedItems.push({ id: "fx" + Date.now() + Math.random().toString(36).slice(2, 7),
+      title, amount, category: $("f-category").value, dueDay });
+  }
+  saveFixed(fixedItems); resetFixedForm(); renderFixed();
+});
 
 /* ---------- Google Sheets sync (Apps Script Web App) ---------- */
 const SHEET_CFG_KEY = "hazineh-sheet-config-v1";
