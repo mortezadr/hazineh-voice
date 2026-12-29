@@ -809,8 +809,14 @@
   /* ---------- هزینه‌های ثابت ماهانه (توابع خالص) ---------- */
   function shamsiMonthKey(jy, jm) { return jy + "-" + pad2(jm); }
   function normalizeDueDay(v) {
-    var n = parseInt(v, 10);
-    return isFinite(n) && n >= 1 && n <= 31 ? n : null;
+    // ارقام فارسی/عربی کیبورد (۲۳ / ١٦ / ترکیبی 2۳) هم مثل مبلغ پذیرفته می‌شوند
+    var t = String(v == null ? "" : v)
+      .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
+      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+      .trim();
+    if (!/^\d+$/.test(t)) return null;
+    var n = parseInt(t, 10);
+    return n >= 1 && n <= 31 ? n : null;
   }
   // هزینه پرداخت‌شده این هزینه ثابت در ماه شمسی مشخص (اگر باشد).
   // paidMonth روی هزینه ثبت می‌شود؛ برای داده قدیمی از تاریخ هزینه خوانده می‌شود.
