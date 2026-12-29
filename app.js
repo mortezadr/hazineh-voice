@@ -219,6 +219,7 @@ function showEditForm(id) {
 const faPct = n => Number(n.toFixed(1)).toLocaleString("fa-IR") + "٪";
 const currentShamsi = () => { const d = new Date();
   return window.HazinehParser.gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+let top5Open = false;
 let reportMonth = (() => { const j = currentShamsi(); return { jy: j.jy, jm: j.jm }; })();
 function cardTotalsLine(totals) {
   const names = cardsList.concat(Object.keys(totals || {}).filter(c => !cardsList.includes(c)))
@@ -250,9 +251,9 @@ function renderReport() {
       <span class="c-amount">${faNum(c.total)} تومان · ${faPct(c.percent)}</span></div>
       <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${catMeta(c.category, "expense").color || "#64748b"}"></div></div>
     </div>`).join("");
-  const top = r.top.map((e, i) => `<div class="expense"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
-    `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` + cardChipHtml(e) +
-    `<span class="e-amount">${faNum(e.amount)} تومان</span></div>`).join("");
+  const top = r.top.map((e, i) => `<div class="expense top-row"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
+    `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
+    `<span class="e-amount">${faNum(e.amount)} <span class="e-unit">تومان</span></span></div>`).join("");
   box.innerHTML = `
     <div class="report-cards">
       <div><span class="t-label">💰 درآمد ماه</span><strong class="pos">${faNum(r.incomeTotal)} تومان</strong></div>
@@ -265,8 +266,14 @@ function renderReport() {
     </div>
     <p class="report-compare">${compare}</p>
     ${cardTotalsLine(r.cardTotals)}
-    ${r.count ? `<h3>هزینه‌ها به تفکیک دسته</h3>${bars}<h3>۵ هزینه بزرگ ماه</h3>${top}` : `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`}`;
+    ${r.count ? `<h3>هزینه‌ها به تفکیک دسته</h3>${bars}<details class="top5" ${top5Open ? "open" : ""}><summary>۵ هزینه بزرگ ماه <span class="top5-arrow">${top5Open ? "▾" : "▸"}</span></summary>${top}</details>` : `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`}`;
 }
+$("report").addEventListener("toggle", ev => {
+  if (!ev.target.classList || !ev.target.classList.contains("top5")) return;
+  top5Open = ev.target.open;
+  const ar = ev.target.querySelector(".top5-arrow");
+  if (ar) ar.textContent = top5Open ? "▾" : "▸";
+}, true);
 $("r-prev").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, -1); renderReport(); };
 $("r-next").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, 1); renderReport(); };
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
