@@ -307,3 +307,12 @@ footer a{color:var(--teal-700)}
 .top5 summary{font-size:15px;font-weight:800;color:var(--teal-800);cursor:pointer;padding:10px 0;list-style:none;display:flex;align-items:center;gap:6px}
 .top5 summary::-webkit-details-marker{display:none}
 .top5-arrow{font-size:13px;color:var(--teal-700)}
+
+/* اسکرول داخلی کارت‌های صفحه اصلی: حداکثر حدود ۱۰ ردیف، بقیه داخل کارت اسکرول می‌شود */
+.list-scroll{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;scrollbar-color:var(--teal-700) #eef7f4;padding-inline-end:4px}
+.list-scroll::-webkit-scrollbar{width:6px}
+.list-scroll::-webkit-scrollbar-track{background:#eef7f4;border-radius:999px}
+.list-scroll::-webkit-scrollbar-thumb{background:var(--teal-700);border-radius:999px}
+.entries-scroll{max-height:560px}
+.fixed-scroll{max-height:640px}
