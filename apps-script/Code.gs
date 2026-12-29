@@ -29,6 +29,7 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
+var SCRIPT_VERSION = 13;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -43,7 +44,7 @@ function jsonOut_(obj) {
 
 // تست سلامت اتصال: برنامه با GET این را صدا می‌زند.
 function doGet() {
-  return jsonOut_({ ok: true, service: 'hazineh-voice' });
+  return jsonOut_({ ok: true, service: 'hazineh-voice', version: SCRIPT_VERSION });
 }
 
 // دریافت هزینه‌ها: بدنه JSON است ولی با Content-Type متنی فرستاده
@@ -100,9 +101,8 @@ function doPost(e) {
       }
       if (rows.length) {
         var startRow = sheet.getLastRow() + 1;
-        // قبل از نوشتن، ستون‌های تاریخ متن شوند تا شیت «1405/10/08»
-        // را تاریخ میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
-        applyTextFormat_(sheet, startRow, rows.length);
+        // تاریخ شمسی با ارقام فارسی نوشته می‌شود تا شیت آن را تاریخ
+        // میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
         sheet.getRange(startRow, 1, rows.length, HEADERS.length).setValues(rows);
       }
 
@@ -118,12 +118,10 @@ function doPost(e) {
           var uRow = mapU[uid];
           if (uRow) {
             var keep = sheet.getRange(uRow, 9, 1, 1).getValues()[0][0];
-            applyTextFormat_(sheet, uRow, 1);
             sheet.getRange(uRow, 1, 1, HEADERS.length)
               .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''))]);
           } else {
             var aRow = sheet.getLastRow() + 1;
-            applyTextFormat_(sheet, aRow, 1);
             sheet.getRange(aRow, 1, 1, HEADERS.length).setValues([rowFor_(ux, '')]);
             mapU[uid] = aRow;
           }
@@ -146,7 +144,7 @@ function doPost(e) {
       }
 
       return jsonOut_({
-        ok: true, added: rows.length, updated: updated, deleted: deleted,
+        ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
         migrated: migrated, repaired: repaired,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
@@ -166,7 +164,6 @@ function getSheet_() {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
-    applyTextFormat_(sheet, 2, Math.max(sheet.getMaxRows() - 1, 1));
   }
   return sheet;
 }
@@ -180,7 +177,6 @@ function ensureLayout_(sheet) {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
-    applyTextFormat_(sheet, 2, Math.max(sheet.getMaxRows() - 1, 1));
     return { migrated: 0, repaired: 0 };
   }
   var lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -226,8 +222,6 @@ function ensureLayout_(sheet) {
       }
       if (rowRepaired) repaired++;
     });
-    // همیشه فرمت متن روی ستون‌های تاریخ اعمال شود (پیشگیری از خرابی بعدی)
-    applyTextFormat_(sheet, 2, Math.max(data.length, 1));
     if (dirty) sheet.getRange(2, 1, data.length, HEADERS.length).setValues(data);
     return { migrated: filled, repaired: repaired };
   }
@@ -261,21 +255,8 @@ function ensureLayout_(sheet) {
   sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
   sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
   sheet.setFrozenRows(1);
-  applyTextFormat_(sheet, 2, Math.max(newData.length, 1));
   if (newData.length) sheet.getRange(2, 1, newData.length, HEADERS.length).setValues(newData);
   return { migrated: migrated, repaired: 0 };
-}
-
-// ستون‌های B تا D (تاریخ میلادی، تاریخ شمسی، ماه شمسی) باید متن
-// بمانند؛ وگرنه شیت «1405/10/08» را تاریخ فرض و به عدد تبدیل می‌کند.
-function applyTextFormat_(sheet, startRow, numRows) {
-  if (numRows <= 0) return;
-  // در جدول‌های تایپ‌شدهٔ گوگل‌شیت (typed column) تنظیم فرمت عدد
-  // خطا می‌دهد («You can't set the number format of cells in a typed
-  // column»)؛ نباید کل همگام‌سازی را قطع کند. تاریخ شمسی با ارقام
-  // فارسی نوشته می‌شود و بدون این فرمت هم سالم می‌ماند.
-  try { sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@'); } catch (e) {}
-  try { sheet.getRange(startRow, 9, numRows, 1).setNumberFormat('@'); } catch (e) {} // زمان ثبت
 }
 
 // «زمان ثبت» تمیز: تاریخ شمسی + ساعت تهران، مثل «۱۴۰۵/۱۰/۰۸ ۰۸:۴۲».
