@@ -11,7 +11,7 @@
   var HUNDREDS = { "صد":100,"یکصد":100,"دویست":200,"سیصد":300,"چهارصد":400,"پانصد":500,"پونصد":500,
     "ششصد":600,"شیشصد":600,"هفتصد":700,"هشتصد":800,"نهصد":900 };
   var SCALES = { "هزار":1e3,"میلیون":1e6,"میلیارد":1e9,"بیلیون":1e9 };
-  var STOP = { "هزینه":1,"برای":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
+  var STOP = { "هزینه":1,"برای":1,"بابت":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
     "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1,
     "درآمد":1,"داشتم":1,"واریز":1,"واریزی":1,"حسابم":1,
     "تاریخ":1,"تاریخش":1,"رو":1,"ثبت":1,"کن":1,"ماه":1,"به":1 };
@@ -245,8 +245,28 @@
       .replace(/[.,!?؟؛;:«»"()]/g, " ")
       .replace(/،/g, " ، ");
   }
+  // تشخیص صدا گاهی «و» را به عدد می‌چسباند: «صدوپنجاه»، «میلیونو».
+  // فقط وقتی هر دو طرف واژهٔ عددی‌اند جدا می‌شود تا کلمه‌های عادی نشکنند.
+  function expandNumberToken(t) {
+    if (isNumberWord(t) || isDigitToken(t)) return [t];
+    if (t.length > 1 && t[t.length - 1] === "و" && isNumberWord(t.slice(0, -1)))
+      return [t.slice(0, -1), "و"];
+    for (var i = 1; i < t.length - 1; i++) {
+      if (t[i] !== "و") continue;
+      var left = t.slice(0, i), right = t.slice(i + 1);
+      if ((isNumberWord(left) || isDigitToken(left)) &&
+          (isNumberWord(right) || isDigitToken(right) ||
+           expandNumberToken(right).length > 1))
+        return [left, "و"].concat(expandNumberToken(right));
+    }
+    return [t];
+  }
   function tokenize(s) {
-    return normalize(s).split(/\s+/).filter(Boolean);
+    var out = [];
+    normalize(s).split(/\s+/).filter(Boolean).forEach(function (t) {
+      expandNumberToken(t).forEach(function (x) { out.push(x); });
+    });
+    return out;
   }
   function isDigitToken(t) { return /^\d[\d,٬]*$/.test(t); }
   function digitValue(t) { return parseInt(t.replace(/[,٬]/g, ""), 10); }
@@ -260,18 +280,31 @@
     while (j < tokens.length) {
       var t = tokens[j];
       if (t === "و") {
-        // «و» continues a number only if a number word follows and we already saw one
-        if (seen && j + 1 < tokens.length && isNumberWord(tokens[j + 1]) && !(tokens[j + 1] in SCALES && group === 0 && total > 0 && SCALES[tokens[j+1]] >= lastScale)) { j++; continue; }
+        // «و» ادامهٔ همان مبلغ است اگر بعدش عدد بیاید — واژه‌ای یا رقمی
+        // («هشت میلیون و صد و پنجاه هزار»، «هشت میلیون و ۱۵۰ هزار»).
+        // فقط عنوان/بابت بین دو مبلغ آن‌ها را جدا می‌کند.
+        var nxt = tokens[j + 1];
+        if (seen && nxt !== undefined &&
+            (isNumberWord(nxt) || isDigitToken(nxt)) &&
+            !(nxt in SCALES && group === 0 && total > 0 && SCALES[nxt] >= lastScale)) { j++; continue; }
         break;
       }
       if (isDigitToken(t)) {
-        if (seen && group > 0) break;
+        // رقمِ بعد از «و» ادامهٔ گروه است («صد و ۵۰ هزار»)؛ رقمِ چسبیده
+        // به عدد قبلی بدون «و» مبلغ تازه‌ای است.
+        if (seen && group > 0 && tokens[j - 1] !== "و") break;
         group += digitValue(t); seen = true; j++; continue;
       }
       if (t === "نیم") {
-        // نیم میلیون / نیم
+        // «دو میلیون و نیم» = نصف آخرین مقیاس
+        if (seen && group === 0 && total > 0 && lastScale !== Infinity &&
+            tokens[j - 1] === "و") {
+          total += 0.5 * lastScale; j++; continue;
+        }
+        // نیم میلیون / دو و نیم میلیون
         if (j + 1 < tokens.length && tokens[j + 1] in SCALES) {
-          total += 0.5 * SCALES[tokens[j + 1]]; lastScale = SCALES[tokens[j + 1]];
+          total += (group + 0.5) * SCALES[tokens[j + 1]];
+          lastScale = SCALES[tokens[j + 1]]; group = 0;
           seen = true; j += 2; continue;
         }
         break;
@@ -476,9 +509,24 @@
       else i++;
     }
     if (!amounts.length) return [];
+    // مبلغ‌هایی که در جملهٔ اصلی فقط «و» بینشان است یک مبلغ مرکب‌اند
+    // («هشت میلیون و ۱۵۰ هزار»)؛ عنوان/بابت/کارت/تاریخ بینشان یعنی جدا.
+    var merged = [];
+    amounts.forEach(function (amt) {
+      var last = merged[merged.length - 1];
+      if (last) {
+        var gap = allTokens.slice(origIndex[last.end - 1] + 1, origIndex[amt.start]);
+        if (gap.length && gap.every(function (t) { return t === "و"; })) {
+          last.value += amt.value; last.end = amt.end; return;
+        }
+      }
+      merged.push(amt);
+    });
+    amounts = merged;
 
     var results = [];
     var preTitle = cleanTitle(tokens.slice(0, amounts[0].start));
+    var preRaw = tokens.slice(0, amounts[0].start).join(" ");
     for (var a = 0; a < amounts.length; a++) {
       var amt = amounts[a];
       var postEnd = a + 1 < amounts.length ? amounts[a + 1].start : tokens.length;
@@ -497,7 +545,9 @@
       if (!title) title = preTitle;
       // Income context = this amount's own words (pre-title + its post
       // segment after the next expense's title was split off).
-      var context = (preTitle + " " + post.join(" ")).trim();
+      // متن خام پیش‌عنوان هم لازم است: «واریز هشت میلیون…» که «واریز»
+      // از عنوان پاک می‌شود ولی نشانهٔ درآمد است.
+      var context = ((a === 0 ? preRaw : preTitle) + " " + post.join(" ")).trim();
       var income = isIncomeContext(context) ||
         // دستهٔ درآمدی سفارشی + «گرفتم/واریز» = درآمد («ارث گرفتم»)
         (!!categories && !!matchCategoryName(context, categories.income, "income") &&
