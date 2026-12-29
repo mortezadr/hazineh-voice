@@ -2,6 +2,10 @@
 const $ = id => document.getElementById(id);
 const faNum = n => Number(n).toLocaleString("fa-IR");
 const CATEGORIES = window.HazinehParser.CATEGORIES;
+const CAT_META = window.HazinehParser.CATEGORY_META;
+const catIcon = c => (CAT_META.find(m => m.name === window.HazinehParser.normalizeCategory(c)) || {}).icon || "📦";
+const catLabel = c => catIcon(c) + " " + window.HazinehParser.normalizeCategory(c);
+const catOptions = sel => CATEGORIES.map(c => `<option value="${c}" ${c === sel ? "selected" : ""}>${catIcon(c)} ${c}</option>`).join("");
 
 /* ---------- storage ---------- */
 const LS_KEY = "hazineh-expenses-v1";
@@ -38,7 +42,7 @@ function renderList() {
     const day = dayFmt.format(e.ts);
     if (day !== lastDay) { html += `<div class="day-head">${day}</div>`; lastDay = day; }
     html += `<div class="expense"><span class="e-title">${escapeHtml(e.title)}</span>` +
-      `<span class="e-cat">${escapeHtml(e.category)}</span>` +
+      `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
       `<span class="e-amount">${faNum(e.amount)} تومان</span>` +
       `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>`;
   }
@@ -50,8 +54,7 @@ function renderList() {
 }
 
 /* ---------- monthly report (Shamsi) ---------- */
-const CAT_COLORS = { "خوراکی": "#0f766e", "حمل‌ونقل": "#2563eb", "قبض و خدمات": "#d97706",
-  "خرید خانه": "#7c3aed", "سلامت": "#dc2626", "تفریح": "#db2777", "سایر": "#64748b" };
+const CAT_COLORS = Object.fromEntries(CAT_META.map(m => [m.name, m.color]));
 const faPct = n => Number(n.toFixed(1)).toLocaleString("fa-IR") + "٪";
 const currentShamsi = () => { const d = new Date();
   return window.HazinehParser.gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
@@ -75,12 +78,12 @@ function renderReport() {
   }
   const bars = r.categories.map(c => `
     <div class="cat-row">
-      <div class="cat-head"><span>${escapeHtml(c.category)}</span>
+      <div class="cat-head"><span>${escapeHtml(catLabel(c.category))}</span>
       <span class="c-amount">${faNum(c.total)} تومان · ${faPct(c.percent)}</span></div>
       <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${CAT_COLORS[c.category] || "#64748b"}"></div></div>
     </div>`).join("");
   const top = r.top.map((e, i) => `<div class="expense"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
-    `<span class="e-cat">${escapeHtml(e.category)}</span>` +
+    `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
     `<span class="e-amount">${faNum(e.amount)} تومان</span></div>`).join("");
   box.innerHTML = `
     <div class="report-cards">
@@ -98,7 +101,7 @@ $("r-next").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMont
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ---------- manual add + export ---------- */
-$("m-category").innerHTML = CATEGORIES.map(c => `<option>${c}</option>`).join("");
+$("m-category").innerHTML = catOptions(CATEGORIES[0]);
 $("manual-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const title = $("m-title").value.trim(), amount = parseInt($("m-amount").value, 10);
@@ -109,7 +112,7 @@ $("manual-form").addEventListener("submit", ev => {
 $("export").onclick = () => {
   const rows = [["تاریخ", "عنوان", "دسته", "مبلغ (تومان)"]];
   for (const e of [...expenses].sort((a, b) => a.ts - b.ts))
-    rows.push([dayFmt.format(e.ts), e.title, e.category, e.amount]);
+    rows.push([dayFmt.format(e.ts), e.title, window.HazinehParser.normalizeCategory(e.category), e.amount]);
   const csv = "﻿" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -131,7 +134,7 @@ const toSheetRow = e => {
     id: e.id,
     dateISO: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()),
     ...window.HazinehParser.shamsiFields(d), // dateShamsi, monthShamsi, monthNameShamsi
-    amount: e.amount, title: e.title, category: e.category,
+    amount: e.amount, title: e.title, category: window.HazinehParser.normalizeCategory(e.category),
     createdAt: d.toISOString()
   };
 };
@@ -227,7 +230,7 @@ function showPreview(items, transcript) {
         <input class="p-amount" type="number" inputmode="numeric" value="${it.amount}" aria-label="مبلغ به تومان">
       </div>
       <div class="preview-row">
-        <select class="p-category">${CATEGORIES.map(c => `<option ${c === it.category ? "selected" : ""}>${c}</option>`).join("")}</select>
+        <select class="p-category">${catOptions(it.category)}</select>
       </div>
       <div class="preview-actions">
         <button class="btn primary p-save">ثبت کن</button>
