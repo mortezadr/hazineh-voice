@@ -181,27 +181,28 @@ form#fixed-form .preview-row{margin-bottom:0}
 #report h3{font-size:15px;margin:16px 0 6px;color:var(--teal-800)}
 /* ---------- fixed expenses ---------- */
 .fixed-summary{font-size:14px;color:var(--teal-800);line-height:1.95;margin-bottom:6px}
-.fixed-item{padding:13px 6px;border-bottom:1px solid #eef7f4}
+.fixed-item{padding:10px 2px;border-bottom:1px solid #eef7f4}
 .fixed-item:last-child{border-bottom:none}
-/* عنوان قسط در خط کامل خودش؛ هیچ‌وقت بریده نمی‌شود */
-.fixed-title{font-size:16.5px;font-weight:800;color:var(--ink);line-height:1.9;
-  overflow-wrap:anywhere;word-break:break-word}
-.fixed-sub{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-top:5px}
-.fixed-sub .e-cat{font-size:12px;color:var(--teal-800);background:var(--teal-100);
-  padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:600}
-.fixed-sub .e-card{font-size:12px;color:#7c2d12;background:#ffedd5;
-  padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:700}
-.fixed-sub .e-amount{font-weight:800;white-space:nowrap;margin-inline-start:auto}
-.fixed-meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.85}
-.fixed-meta-text{min-width:0}
+/* هر هزینه ثابت در یک خط: عنوان، دسته، مبلغ و دکمه‌ها کنار هم */
+.fixed-line{display:flex;align-items:center;flex-wrap:nowrap;gap:clamp(3px,1vw,6px)}
+.fixed-title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-size:clamp(11.5px,3.6vw,15px);font-weight:800;color:var(--ink);line-height:1.7}
+.fixed-line .e-cat{flex:none;font-size:clamp(9px,2.7vw,11.5px);color:var(--teal-800);
+  background:var(--teal-100);padding:2px 6px;border-radius:999px;white-space:nowrap;
+  font-weight:600;line-height:1.8}
+.fixed-line .e-amount{flex:none;font-weight:800;white-space:nowrap;
+  font-size:clamp(11.5px,3.6vw,15px);line-height:1.7}
+.fixed-line .e-unit{font-size:.72em;font-weight:600;opacity:.72}
+.fixed-line .e-del,.fixed-line .e-edit{flex:none;width:clamp(24px,7vw,30px);
+  height:clamp(24px,7vw,30px);padding:0;font-size:12px;border:none;background:#f4faf8;
+  border-radius:8px;cursor:pointer;line-height:1;display:inline-flex;align-items:center;justify-content:center}
+.fixed-line .e-edit{color:var(--teal-700)}
+.fixed-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);margin:3px 0 0;line-height:1.8}
+.fixed-meta-text{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fixed-meta .overdue{color:var(--red);font-weight:800}
 .fixed-meta .paid{color:var(--teal-700);font-weight:800}
-.fixed-actions{display:flex;gap:8px;margin-top:10px}
-.fixed-actions .e-del,.fixed-actions .e-edit{border:none;background:#f4faf8;border-radius:10px;
-  cursor:pointer;font-size:16px;padding:8px 12px;line-height:1}
-.fixed-actions .e-edit{color:var(--teal-700)}
 .btn.pay{width:auto;flex:none;margin-inline-start:auto;padding:6px 13px;font-size:13px;border-radius:999px;white-space:nowrap}
-.fixed-item.compact{padding:12px 4px}
+.fixed-item.compact{padding:10px 2px}
 .btn.pay.paid{background:#d1fae5;border-color:#6ee7b7;color:#065f46;box-shadow:none}
 /* ---------- misc ---------- */
 details summary{font-size:17.5px;font-weight:800;cursor:pointer;color:var(--teal-900);padding:2px 0}

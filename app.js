@@ -86,9 +86,6 @@ function bindCardChips(box) {
     box.querySelectorAll(".card-chip").forEach(x => x.classList.toggle("selected", x === b));
   });
 }
-const cardChipHtml = e => displayCard(e && e.card)
-  ? `<span class="e-card">💳 ${escapeHtml(displayCard(e.card))}</span>` : "";
-
 /* ---------- storage ---------- */
 const LS_KEY = "hazineh-expenses-v1";
 const loadExpenses = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } };
@@ -346,13 +343,13 @@ function renderFixed() {
       ? `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
         `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button>`
       : `<button class="btn small ${due.paid ? "pay paid" : "primary pay"}" data-fpay="${f.id}">${due.paid ? "پرداخت شد ✅" : "پرداخت کردم"}</button>`;
-    return `<div class="fixed-item${manage ? "" : " compact"}">
-      <div class="fixed-title">${escapeHtml(f.title)}</div>
-      <div class="fixed-sub"><span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
-      `<span class="e-amount">${faNum(f.amount)} تومان</span></div>
-      <div class="fixed-meta"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>` +
-      (manage ? `<div class="fixed-actions">${actions}</div>` : "") +
-    `</div>`;
+    return `<div class="fixed-item${manage ? " manage" : " compact"}">
+      <div class="fixed-line"><span class="fixed-title">${escapeHtml(f.title)}</span>` +
+      `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` +
+      `<span class="e-amount">${faNum(f.amount)} <span class="e-unit">تومان</span></span>` +
+      (manage ? actions : "") + `</div>
+      <div class="fixed-meta"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>
+    </div>`;
   };
   if (mainBox) {
     mainBox.innerHTML = fixedItems.map(f => itemHtml(f, false)).join("");
