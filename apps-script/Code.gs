@@ -33,7 +33,10 @@
 // داده‌های روی گوشی پاک می‌شوند ولی شیت سر جاست. دکمه «بازیابی
 // از شیت» در برنامه همهٔ ردیف‌های «هزینه‌ها» را برمی‌گرداند.
 // هزینه‌های ثابت ماهانه هم با هر همگام‌سازی در برگهٔ جداگانهٔ
-// «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند.
+// «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند؛
+// تاریخ پایان قسط (اختیاری) هم در ستون «تاریخ پایان قسط» همان برگه
+// با ارقام فارسی نگه داشته می‌شود و بعد از آن تاریخ، برنامه قسط را
+// خودکار از لیست حذف می‌کند.
 // نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) و کارت
 // پیش‌فرض او (با ⭐ در ستون «پیش‌فرض») هم در برگهٔ «کارت‌ها»
 // پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
@@ -44,14 +47,15 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 22;
+var SCRIPT_VERSION = 23;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
 var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', 'ماه شمسی', 'نام ماه شمسی',
   'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
 var FIXED_SHEET_NAME = 'هزینه‌های ثابت';
-var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید'];
+var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید',
+  'تاریخ پایان قسط'];
 var CARDS_SHEET_NAME = 'کارت‌ها';
 var CARDS_HEADERS = ['نام کارت', 'پیش‌فرض'];
 var CATEGORIES_SHEET_NAME = 'دسته‌بندی‌ها';
@@ -317,6 +321,34 @@ function restoreData_(sheet, layout) {
 // هزینه‌های ثابت در برگهٔ سادهٔ جداگانه («هزینه‌های ثابت») نگه
 // داشته می‌شوند و با هر همگام‌سازی کل محتوایش جایگزین می‌شود.
 // این برگه جدول تایپ‌شده نیست، پس نوشتن گروهی رویش آزاد است.
+// تاریخ پایان قسط: {jy,jm,jd} یا «1406/10/23» -> «۱۴۰۶/۱۰/۲۳»؛
+// خالی/نامعتبر -> ''. ارقام فارسی تا شیت تاریخ میلادی فرضش نکند.
+function fixedEndCell_(v) {
+  if (!v) return '';
+  var jy, jm, jd;
+  if (typeof v === 'object' && !(v instanceof Date)) {
+    jy = Math.round(Number(enDigits_(String(v.jy || ''))) || 0);
+    jm = Math.round(Number(enDigits_(String(v.jm || ''))) || 0);
+    jd = Math.round(Number(enDigits_(String(v.jd || ''))) || 0);
+  } else {
+    var m = enDigits_(String(v)).trim()
+      .match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+    if (!m) return '';
+    jy = +m[1]; jm = +m[2]; jd = +m[3];
+  }
+  var maxDay = jm <= 6 ? 31 : (jm <= 11 ? 30 : 30);
+  if (jy < 1200 || jy > 1600 || jm < 1 || jm > 12 || jd < 1 || jd > maxDay)
+    return '';
+  return faDigits_(jy + '/' + (jm < 10 ? '0' : '') + jm + '/' +
+    (jd < 10 ? '0' : '') + jd);
+}
+function parseFixedEnd_(cell) {
+  var s = fixedEndCell_(cell);
+  if (!s) return null;
+  var m = enDigits_(s).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+  return m ? { jy: +m[1], jm: +m[2], jd: +m[3] } : null;
+}
+
 function backupFixed_(list) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(FIXED_SHEET_NAME);
@@ -327,7 +359,7 @@ function backupFixed_(list) {
     var due = Math.round(Number(f.dueDay) || 0);
     rows.push([String(f.id), String(f.title).trim(),
       Math.round(Number(f.amount) || 0), String(f.category || 'سایر'),
-      (due >= 1 && due <= 31) ? due : '']);
+      (due >= 1 && due <= 31) ? due : '', fixedEndCell_(f.endDate)]);
   });
   var oldLast = sheet.getLastRow();
   sheet.getRange(1, 1, rows.length, FIXED_HEADERS.length).setValues(rows);
@@ -336,7 +368,7 @@ function backupFixed_(list) {
   if (oldLast > rows.length) {
     var blank = [];
     for (var i = rows.length; i < oldLast; i++)
-      blank.push(['', '', '', '', '']);
+      blank.push(FIXED_HEADERS.map(function () { return ''; }));
     sheet.getRange(rows.length + 1, 1, blank.length, FIXED_HEADERS.length)
       .setValues(blank);
   }
@@ -366,9 +398,12 @@ function readFixed_() {
     if (!id || seen[id] || !title || !amount) return;
     seen[id] = true;
     var due = Math.round(Number(row[idx['روز سررسید']]) || 0);
-    out.push({ id: id, title: title, amount: Math.round(amount),
+    var item = { id: id, title: title, amount: Math.round(amount),
       category: String(row[idx['دسته']] || '').trim() || 'سایر',
-      dueDay: (due >= 1 && due <= 31) ? due : null });
+      dueDay: (due >= 1 && due <= 31) ? due : null };
+    var end = parseFixedEnd_(row[idx['تاریخ پایان قسط']]);
+    if (end) item.endDate = end;
+    out.push(item);
   });
   return out;
 }

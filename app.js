@@ -313,9 +313,20 @@ const saveFixed = list => localStorage.setItem(FIXED_KEY, JSON.stringify(list));
 let fixedItems = loadFixed();
 let editingFixedId = null;
 
+// قسطی که تاریخ پایانش گذشته خودکار از لیست حذف می‌شود (پرداخت‌های
+// قبلی در هزینه‌ها می‌مانند) و پشتیبان شیت هم به‌روز می‌شود.
+function pruneExpiredFixedItems() {
+  const r = window.HazinehParser.pruneExpiredFixed(fixedItems, new Date());
+  if (!r.removed.length) return;
+  fixedItems = r.items;
+  if (editingFixedId && r.removed.some(f => f.id === editingFixedId)) resetFixedForm();
+  saveFixed(fixedItems); backupDirty = true;
+  autoSyncSheet();
+}
 function renderFixed() {
   const mainBox = $("fixed-main-list"), box = $("fixed-list");
   if (!mainBox && !box) return;
+  pruneExpiredFixedItems();
   const P = window.HazinehParser, now = new Date();
   const s = P.fixedSummary(fixedItems, expenses, now);
   const unpaid = Math.max(0, s.count - s.paidCount);
@@ -343,6 +354,7 @@ function renderFixed() {
     const dueText = due.dateLabel
       ? `${due.paid ? "سررسید بعدی" : "سررسید"}: ${due.dateLabel}`
       : `سررسید: ${due.monthName}`;
+    const endLabel = manage ? P.fixedEndLabel(f) : null;
     const actions = manage
       ? `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
         `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button>`
@@ -352,7 +364,7 @@ function renderFixed() {
       `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` +
       `<span class="e-amount">${faNum(f.amount)} <span class="e-unit">تومان</span></span>` +
       (manage ? actions : "") + `</div>
-      <div class="fixed-meta${due.overdue && !due.paid ? " is-overdue" : ""}"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>
+      <div class="fixed-meta${due.overdue && !due.paid ? " is-overdue" : ""}"><span class="fixed-meta-text">${status} · ${dueText}${endLabel ? ` · پایان: ${endLabel}` : ""}</span>${manage ? "" : actions}</div>
     </div>`;
   };
   if (mainBox) {
@@ -375,6 +387,11 @@ function renderFixed() {
       $("f-title").value = f.title; $("f-amount").value = faNum(f.amount);
       $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
       $("f-due").value = f.dueDay || "";
+      const end = window.HazinehParser.normalizeEndDate(f.endDate);
+      $("f-end-day").value = end ? faNum(end.jd) : "";
+      $("f-end-month").value = end ? faNum(end.jm) : "";
+      $("f-end-year").value = end ? faNum(end.jy) : "";
+      $("f-status").textContent = "";
       $("f-card").innerHTML = cardChipsHtml(f.card, "f-card-chips");
       bindCardChips($("f-card").querySelector(".card-chips"));
       $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
@@ -397,6 +414,8 @@ function payFixed(id) {
 function resetFixedForm() {
   editingFixedId = null;
   $("f-title").value = ""; $("f-amount").value = ""; $("f-due").value = "";
+  $("f-end-day").value = ""; $("f-end-month").value = ""; $("f-end-year").value = "";
+  $("f-status").textContent = "";
   $("f-category").innerHTML = catOptions(CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0], "expense");
   $("f-card").innerHTML = cardChipsHtml(preselectCard(), "f-card-chips");
   bindCardChips($("f-card").querySelector(".card-chips"));
@@ -412,16 +431,28 @@ $("fixed-form").addEventListener("submit", ev => {
   const title = $("f-title").value.trim(), amount = parseAmount($("f-amount").value);
   if (!title || !amount) return;
   const dueDay = window.HazinehParser.normalizeDueDay($("f-due").value);
+  const endDate = window.HazinehParser.parseFixedEndDate(
+    $("f-end-year").value, $("f-end-month").value, $("f-end-day").value);
+  if (endDate === false) {
+    $("f-status").textContent = "⚠️ تاریخ پایان قسط معتبر نیست؛ روز، ماه و سال شمسی رو کامل و درست وارد کن یا هر سه رو خالی بذار.";
+    return;
+  }
+  if (endDate && window.HazinehParser.isFixedExpired({ endDate }, new Date())) {
+    $("f-status").textContent = "⚠️ تاریخ پایان قسط گذشته است؛ یک تاریخ امروز یا آینده وارد کن.";
+    return;
+  }
   const card = normalizeCard($("f-card").querySelector(".card-chips").dataset.value);
   if (card) saveLastCard(card);
   if (editingFixedId) {
     const f = fixedItems.find(x => x.id === editingFixedId);
     if (f) { Object.assign(f, { title, amount, category: $("f-category").value, dueDay, card });
-      if (!f.card) delete f.card; }
+      if (!f.card) delete f.card;
+      if (endDate) f.endDate = endDate; else delete f.endDate; }
   } else {
     const item = { id: "fx" + Date.now() + Math.random().toString(36).slice(2, 7),
       title, amount, category: $("f-category").value, dueDay };
     if (card) item.card = card;
+    if (endDate) item.endDate = endDate;
     fixedItems.push(item);
   }
   saveFixed(fixedItems); backupDirty = true; resetFixedForm(); renderFixed(); autoSyncSheet();
@@ -719,7 +750,8 @@ async function syncToSheet(manual) {
         fixedExpenses: fixedItems.map(f => ({ id: f.id,
           title: window.HazinehParser.sheetTitle(f.title, f.card),
           amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
-          dueDay: f.dueDay || null }))
+          dueDay: f.dueDay || null,
+          endDate: window.HazinehParser.normalizeEndDate(f.endDate) }))
       })
     });
     const data = await r.json().catch(() => null);

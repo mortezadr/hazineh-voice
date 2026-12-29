@@ -109,6 +109,16 @@
           <select id="f-category" aria-label="دسته"></select>
           <input id="f-due" type="text" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="روز سررسید (اختیاری)">
         </div>
+        <div class="fixed-end">
+          <label for="f-end-day">📅 تاریخ پایان قسط (اختیاری)</label>
+          <div class="fixed-end-row">
+            <input id="f-end-day" type="text" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="روز" aria-label="روز پایان قسط">
+            <input id="f-end-month" type="text" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="ماه" aria-label="ماه پایان قسط">
+            <input id="f-end-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="سال" aria-label="سال پایان قسط">
+          </div>
+          <p class="hint">مثلاً ۲۳ / ۱۰ / ۱۴۰۶؛ بعد از این تاریخ، قسط خودکار از لیست هزینه‌های ثابت حذف می‌شه و پرداخت‌های قبلی‌اش می‌مونن. خالی بذاری یعنی بدون پایان.</p>
+        </div>
+        <p id="f-status" class="status" role="status"></p>
         <div id="f-card"></div>
         <div class="preview-actions">
           <button type="submit" class="btn primary" id="f-submit">افزودن هزینه ثابت</button>
@@ -151,7 +161,7 @@
     </div>
     <div id="script-card" class="settings-panel settings-panel-script">
       <h3 class="settings-sub"><span class="settings-sub-icon" aria-hidden="true">📜</span> اسکریپت گوگل شیت</h3>
-      <p class="hint">آخرین کد اتصال به گوگل‌شیت (<span id="script-version">نسخه ۲۲</span>) همین‌جا توی برنامه هست؛ هر وقت خواستی برای خودت یا کسی بفرستیش، با دکمه زیر کپیش کن. بعد از چسباندن در Apps Script، مقدار <bdi dir="ltr">TOKEN</bdi> رو به رمز دلخواه خودت (یا اون شخص) تغییر بده.</p>
+      <p class="hint">آخرین کد اتصال به گوگل‌شیت (<span id="script-version">نسخه ۲۳</span>) همین‌جا توی برنامه هست؛ هر وقت خواستی برای خودت یا کسی بفرستیش، با دکمه زیر کپیش کن. بعد از چسباندن در Apps Script، مقدار <bdi dir="ltr">TOKEN</bdi> رو به رمز دلخواه خودت (یا اون شخص) تغییر بده.</p>
       <div class="preview-actions">
         <button type="button" id="script-copy" class="btn primary">📋 کپی کد</button>
       </div>
@@ -211,7 +221,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۵۰</p>
+    نسخه ۵۱</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>

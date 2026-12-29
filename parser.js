@@ -808,15 +808,64 @@
 
   /* ---------- هزینه‌های ثابت ماهانه (توابع خالص) ---------- */
   function shamsiMonthKey(jy, jm) { return jy + "-" + pad2(jm); }
+  function enDigitsStr(v) {
+    return String(v == null ? "" : v)
+      .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
+      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); });
+  }
   function normalizeDueDay(v) {
     // ارقام فارسی/عربی کیبورد (۲۳ / ١٦ / ترکیبی 2۳) هم مثل مبلغ پذیرفته می‌شوند
-    var t = String(v == null ? "" : v)
-      .replace(/[۰-۹]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹".indexOf(d); })
-      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
-      .trim();
+    var t = enDigitsStr(v).trim();
     if (!/^\d+$/.test(t)) return null;
     var n = parseInt(t, 10);
     return n >= 1 && n <= 31 ? n : null;
+  }
+  // تاریخ پایان قسط (اختیاری): {jy,jm,jd} یا رشتهٔ «1406/10/23»
+  // (ارقام فارسی/عربی هم قبول است) -> همان شیء؛ نامعتبر -> null.
+  function normalizeEndDate(v) {
+    if (!v) return null;
+    var jy, jm, jd;
+    if (typeof v === "object") {
+      jy = Number(enDigitsStr(v.jy)); jm = Number(enDigitsStr(v.jm));
+      jd = Number(enDigitsStr(v.jd));
+    } else {
+      var m = enDigitsStr(v).trim().match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+      if (!m) return null;
+      jy = +m[1]; jm = +m[2]; jd = +m[3];
+    }
+    if (!Number.isInteger(jy) || !Number.isInteger(jm) || !Number.isInteger(jd) ||
+        jy < 1200 || jy > 1600 || jm < 1 || jm > 12 ||
+        jd < 1 || jd > shamsiMonthDays(jy, jm)) return null;
+    return { jy: jy, jm: jm, jd: jd };
+  }
+  // سه ورودی فرم (سال/ماه/روز): همه خالی -> null (بدون تاریخ پایان)،
+  // تاریخ معتبر -> {jy,jm,jd}، ناقص یا نامعتبر -> false.
+  function parseFixedEndDate(year, month, day) {
+    var parts = [year, month, day].map(function (x) { return enDigitsStr(x).trim(); });
+    if (parts.every(function (x) { return x === ""; })) return null;
+    if (!parts.every(function (x) { return /^\d+$/.test(x); })) return false;
+    return normalizeEndDate({ jy: +parts[0], jm: +parts[1], jd: +parts[2] }) || false;
+  }
+  function fixedEndLabel(fixed) {
+    var e = normalizeEndDate(fixed && fixed.endDate);
+    return e ? shamsiDateLabel(e.jy, e.jm, e.jd) : null;
+  }
+  // در خودِ روز پایان هنوز در لیست است؛ از روز بعد منقضی حساب می‌شود.
+  function isFixedExpired(fixed, now) {
+    var e = normalizeEndDate(fixed && fixed.endDate);
+    if (!e) return false;
+    var d = now || new Date();
+    var cur = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+    if (cur.jy !== e.jy) return cur.jy > e.jy;
+    if (cur.jm !== e.jm) return cur.jm > e.jm;
+    return cur.jd > e.jd;
+  }
+  function pruneExpiredFixed(list, now) {
+    var items = [], removed = [];
+    (list || []).forEach(function (f) {
+      if (f && isFixedExpired(f, now)) removed.push(f); else if (f) items.push(f);
+    });
+    return { items: items, removed: removed };
   }
   // هزینه پرداخت‌شده این هزینه ثابت در ماه شمسی مشخص (اگر باشد).
   // paidMonth روی هزینه ثبت می‌شود؛ برای داده قدیمی از تاریخ هزینه خوانده می‌شود.
@@ -855,14 +904,16 @@
     var cur = gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
     var total = 0, paidTotal = 0, remaining = 0, paidCount = 0;
     (fixedItems || []).forEach(function (f) {
-      if (!f || !isFinite(f.amount)) return;
+      if (!f || !isFinite(f.amount) || isFixedExpired(f, d)) return;
       total += f.amount;
       var paid = fixedPaidEntry(expenses, f.id, cur.jy, cur.jm);
       if (paid) { paidCount++; paidTotal += isFinite(paid.amount) ? paid.amount : f.amount; }
       else remaining += f.amount;
     });
     return { total: total, paidTotal: paidTotal, remaining: remaining,
-      count: (fixedItems || []).length, paidCount: paidCount,
+      count: (fixedItems || []).filter(function (f) {
+        return f && isFinite(f.amount) && !isFixedExpired(f, d); }).length,
+      paidCount: paidCount,
       monthKey: shamsiMonthKey(cur.jy, cur.jm),
       monthName: SHAMSI_MONTHS[cur.jm - 1] + " " + faDigits(cur.jy) };
   }
@@ -971,6 +1022,8 @@
         dueDay: normalizeDueDay(r.dueDay) };
       var cardF = cleanCardName(r.card) || parsedF.card;
       if (cardF) item.card = cardF;
+      var endF = normalizeEndDate(r.endDate);
+      if (endF) item.endDate = endF;
       out.push(item);
       added++;
     });
@@ -1004,7 +1057,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, normalizeDefaultCard: normalizeDefaultCard, preselectCard: preselectCard, applyDefaultCardChange: applyDefaultCardChange, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, normalizeDefaultCard: normalizeDefaultCard, preselectCard: preselectCard, applyDefaultCardChange: applyDefaultCardChange, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, normalizeEndDate: normalizeEndDate, parseFixedEndDate: parseFixedEndDate, fixedEndLabel: fixedEndLabel, isFixedExpired: isFixedExpired, pruneExpiredFixed: pruneExpiredFixed, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
