@@ -328,8 +328,12 @@ function renderFixed() {
   const emptySet = $("fixed-empty"); if (emptySet) emptySet.hidden = fixedItems.length > 0;
   const summary = $("fixed-main-summary");
   if (summary) summary.innerHTML = fixedItems.length
-    ? `این ماه (${s.monthName}): پرداخت‌شده <strong class="pos">${faNum(s.paidTotal)} تومان</strong> · ` +
-      `باقی‌مانده <strong>${faNum(s.remaining)} تومان</strong> (${faNum(s.paidCount)} از ${faNum(s.count)})`
+    ? `<div class="fixed-summary-month">این ماه (${s.monthName})</div>` +
+      `<div class="fixed-summary-chips">` +
+      `<div class="fixed-stat paid-stat"><span>پرداخت‌شده</span><strong class="pos">${faNum(s.paidTotal)}</strong><small>تومان</small></div>` +
+      `<div class="fixed-stat remaining-stat"><span>باقی‌مانده</span><strong>${faNum(s.remaining)}</strong><small>تومان</small></div>` +
+      `<div class="fixed-stat count-stat"><span>تعداد پرداخت</span><strong>${faNum(s.paidCount)} از ${faNum(s.count)}</strong><small>مورد</small></div>` +
+      `</div>`
     : "";
   const itemHtml = (f, manage) => {
     const due = P.nextFixedDue(f, expenses, now);
@@ -348,7 +352,7 @@ function renderFixed() {
       `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` +
       `<span class="e-amount">${faNum(f.amount)} <span class="e-unit">تومان</span></span>` +
       (manage ? actions : "") + `</div>
-      <div class="fixed-meta"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>
+      <div class="fixed-meta${due.overdue && !due.paid ? " is-overdue" : ""}"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>
     </div>`;
   };
   if (mainBox) {

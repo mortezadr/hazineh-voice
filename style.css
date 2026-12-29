@@ -180,8 +180,18 @@ form#fixed-form .preview-row{margin-bottom:0}
 .cat-fill{height:100%;border-radius:999px;min-width:4px;transition:width .35s}
 #report h3{font-size:15px;margin:16px 0 6px;color:var(--teal-800)}
 /* ---------- fixed expenses ---------- */
-.fixed-summary{font-size:14px;color:var(--teal-800);line-height:1.95;margin-bottom:6px}
-.fixed-item{padding:10px 2px;border-bottom:1px solid #eef7f4}
+.fixed-summary{color:var(--teal-800);margin-bottom:8px}
+.fixed-summary-month{font-size:12px;font-weight:700;color:var(--muted);line-height:1.7;margin-bottom:5px}
+.fixed-summary-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.fixed-stat{min-width:0;text-align:center;background:var(--teal-50);border:1px solid var(--teal-100);
+  border-radius:13px;padding:7px 3px 6px;line-height:1.45}
+.fixed-stat span{display:block;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap}
+.fixed-stat strong{display:block;font-size:clamp(11px,3.35vw,14px);font-weight:800;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.fixed-stat small{display:block;font-size:9px;color:var(--muted);line-height:1.4}
+.fixed-stat.remaining-stat{background:#fffbeb;border-color:#fde68a}
+.fixed-stat.count-stat{background:#f8fafc;border-color:#e2e8f0}
+.fixed-item{padding:9px 2px;border-bottom:1px solid #eef7f4}
 .fixed-item:last-child{border-bottom:none}
 /* هر هزینه ثابت در یک خط: عنوان، دسته، مبلغ و دکمه‌ها کنار هم */
 .fixed-line{display:flex;align-items:center;flex-wrap:nowrap;gap:clamp(3px,1vw,6px)}
@@ -197,12 +207,14 @@ form#fixed-form .preview-row{margin-bottom:0}
   height:clamp(24px,7vw,30px);padding:0;font-size:12px;border:none;background:#f4faf8;
   border-radius:8px;cursor:pointer;line-height:1;display:inline-flex;align-items:center;justify-content:center}
 .fixed-line .e-edit{color:var(--teal-700)}
-.fixed-meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);margin:3px 0 0;line-height:1.8}
-.fixed-meta-text{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fixed-meta{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted);margin:2px 0 0;line-height:1.7;min-height:28px}
+.fixed-meta-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fixed-meta .overdue{color:var(--red);font-weight:800}
+.fixed-meta.is-overdue .fixed-meta-text{color:#b91c1c}
 .fixed-meta .paid{color:var(--teal-700);font-weight:800}
-.btn.pay{width:auto;flex:none;margin-inline-start:auto;padding:6px 13px;font-size:13px;border-radius:999px;white-space:nowrap}
-.fixed-item.compact{padding:10px 2px}
+.btn.pay{width:auto;flex:none;margin-inline-start:auto;padding:3px 11px;font-size:12px;line-height:1.65;
+  min-height:0;border-radius:999px;white-space:nowrap;box-shadow:0 3px 9px rgba(13,148,136,.22)}
+.fixed-item.compact{padding:8px 2px}
 .btn.pay.paid{background:#d1fae5;border-color:#6ee7b7;color:#065f46;box-shadow:none}
 /* ---------- misc ---------- */
 details summary{font-size:17.5px;font-weight:800;cursor:pointer;color:var(--teal-900);padding:2px 0}
