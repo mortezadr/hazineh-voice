@@ -55,26 +55,6 @@
       <button type="submit" class="btn primary" id="m-submit">ثبت هزینه</button>
     </form>
   </section>
-  <section class="card" id="fixed-card">
-    <h2>🔁 هزینه‌های ثابت</h2>
-    <p class="hint">اقساط و هزینه‌های هرماهه رو اینجا ثبت کن؛ هر وقت پرداخت کردی، روی «پرداخت کردم» بزن تا از حسابت کم بشه.</p>
-    <form id="fixed-form">
-      <input id="f-title" type="text" placeholder="عنوان (مثلاً قسط رسالت)" autocomplete="off">
-      <input id="f-amount" class="amount-input" type="text" inputmode="numeric" autocomplete="off" placeholder="مبلغ به تومان">
-      <div class="preview-row">
-        <select id="f-category" aria-label="دسته"></select>
-        <input id="f-due" type="number" inputmode="numeric" min="1" max="31" placeholder="روز سررسید (اختیاری)">
-      </div>
-      <div id="f-card"></div>
-      <div class="preview-actions">
-        <button type="submit" class="btn primary" id="f-submit">افزودن هزینه ثابت</button>
-        <button type="button" class="btn" id="f-cancel" hidden>انصراف از ویرایش</button>
-      </div>
-    </form>
-    <div id="fixed-summary" class="fixed-summary"></div>
-    <div id="fixed-list"></div>
-    <p id="fixed-empty" class="empty">هنوز هزینه ثابتی ثبت نشده.</p>
-  </section>
   <section class="card">
     <div class="row">
       <h2>🧾 هزینه‌ها و درآمدها</h2>
@@ -112,7 +92,27 @@
   </section>
   <section class="card" id="settings-card">
     <details id="settings">
-      <summary>⚙️ تنظیمات</summary>
+      <summary>⚙️ تنظیمات <span id="settings-fixed-badge" class="settings-badge" hidden></span></summary>
+    <div id="fixed-card">
+      <h3 class="settings-sub">🔁 هزینه‌های ثابت</h3>
+      <p class="hint">اقساط و هزینه‌های هرماهه رو اینجا ثبت کن؛ هر وقت پرداخت کردی، روی «پرداخت کردم» بزن تا از حسابت کم بشه.</p>
+      <form id="fixed-form">
+        <input id="f-title" type="text" placeholder="عنوان (مثلاً قسط رسالت)" autocomplete="off">
+        <input id="f-amount" class="amount-input" type="text" inputmode="numeric" autocomplete="off" placeholder="مبلغ به تومان">
+        <div class="preview-row">
+          <select id="f-category" aria-label="دسته"></select>
+          <input id="f-due" type="number" inputmode="numeric" min="1" max="31" placeholder="روز سررسید (اختیاری)">
+        </div>
+        <div id="f-card"></div>
+        <div class="preview-actions">
+          <button type="submit" class="btn primary" id="f-submit">افزودن هزینه ثابت</button>
+          <button type="button" class="btn" id="f-cancel" hidden>انصراف از ویرایش</button>
+        </div>
+      </form>
+      <div id="fixed-summary" class="fixed-summary"></div>
+      <div id="fixed-list"></div>
+      <p id="fixed-empty" class="empty">هنوز هزینه ثابتی ثبت نشده.</p>
+    </div>
       <h3 class="settings-sub">💳 مدیریت کارت‌ها</h3>
       <p class="hint">کارت اضافه، حذف یا تغییر نام بده. با صدا هم می‌تونی بگی «دو میلیون تومن از کارت ملت».</p>
       <div id="cards-list"></div>
@@ -129,7 +129,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۳۰</p>
+    نسخه ۳۱</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>

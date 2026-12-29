@@ -195,3 +195,5 @@ footer a{color:var(--teal-700)}
 #cards-list .expense{padding:8px 4px;font-size:14.5px}
 .compact-form{margin-top:10px}
 .compact-form input{margin-bottom:8px}
+
+.settings-badge{display:inline-block;vertical-align:middle;margin-inline-start:8px;padding:2px 9px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700}

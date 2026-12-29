@@ -280,6 +280,12 @@ function renderFixed() {
   const box = $("fixed-list"); if (!box) return;
   const P = window.HazinehParser, now = new Date();
   const s = P.fixedSummary(fixedItems, expenses, now);
+  const unpaid = Math.max(0, s.count - s.paidCount);
+  const badge = $("settings-fixed-badge");
+  if (badge) {
+    badge.hidden = unpaid === 0;
+    badge.textContent = unpaid ? `🔁 ${faNum(unpaid)} هزینه ثابت پرداخت‌نشده` : "";
+  }
   $("fixed-empty").hidden = fixedItems.length > 0;
   $("fixed-summary").innerHTML = fixedItems.length
     ? `مجموع هزینه‌های ثابت ماه: <strong>${faNum(s.total)} تومان</strong><br>` +
