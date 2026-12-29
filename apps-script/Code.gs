@@ -32,7 +32,7 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 15;
+var SCRIPT_VERSION = 16;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -43,6 +43,27 @@ function jsonOut_(obj) {
   return ContentService
     .createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// نوشتن گروهی امن برای جدول‌های تایپ‌شده: جدول ممکن است بازهٔ
+// نوشتن را به پهنای خودش (مثلاً ۹ ستون) کوتاه کند و نوشتن ردیف
+// ۱۰ستونه با خطای «The number of columns in the data does not
+// match the number of columns in the range» رد شود. در آن صورت
+// همان سلول‌ها تک‌تک با setValue نوشته می‌شوند تا ستون انتهایی
+// («نوع») هم حتماً نوشته شود. خطاهای دیگر سر جایشان پرتاب می‌شوند.
+function safeSetValues_(sheet, startRow, startCol, values) {
+  if (!values.length || !values[0].length) return;
+  try {
+    sheet.getRange(startRow, startCol, values.length, values[0].length)
+      .setValues(values);
+  } catch (err) {
+    var msg = String(err && err.message || err);
+    if (!/number of columns|columns in the data|columns in the range/i.test(msg))
+      throw err;
+    for (var i = 0; i < values.length; i++)
+      for (var j = 0; j < values[i].length; j++)
+        sheet.getRange(startRow + i, startCol + j).setValue(values[i][j]);
+  }
 }
 
 // تست سلامت اتصال: برنامه با GET این را صدا می‌زند.
@@ -116,7 +137,7 @@ function doPost(e) {
         var startRow = sheet.getLastRow() + 1;
         // تاریخ شمسی با ارقام فارسی نوشته می‌شود تا شیت آن را تاریخ
         // میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
-        sheet.getRange(startRow, 1, rows.length, width).setValues(rows);
+        safeSetValues_(sheet, startRow, 1, rows);
       }
 
       // ۲) ویرایش‌ها: ردیف با شناسه پیدا و بازنویسی می‌شود؛
@@ -132,11 +153,11 @@ function doPost(e) {
           if (uRow) {
             var cur = sheet.getRange(uRow, 1, 1, width).getValues()[0];
             var keep = cur[col['زمان ثبت']];
-            sheet.getRange(uRow, 1, 1, width)
-              .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''), cur)]);
+            safeSetValues_(sheet, uRow, 1,
+              [rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''), cur)]);
           } else {
             var aRow = sheet.getLastRow() + 1;
-            sheet.getRange(aRow, 1, 1, width).setValues([rowFor_(ux, '', null)]);
+            safeSetValues_(sheet, aRow, 1, [rowFor_(ux, '', null)]);
             mapU[uid] = aRow;
           }
           updated++;
@@ -206,7 +227,9 @@ function ensureLayout_(sheet) {
   }
 
   var lastCol = Math.max(sheet.getLastColumn(), 1);
-  var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
+  // سرستون‌ها دست‌کم تا ستون ۱۲ خوانده می‌شوند: ستون دستیِ «نوع»
+  // در انتهای جدول تایپ‌شده ممکن است در getLastColumn نیاید.
+  var header = sheet.getRange(1, 1, 1, Math.max(lastCol, 12)).getValues()[0]
     .map(function (v) { return String(v || '').trim(); });
   var lastHeader = -1;
   header.forEach(function (h, i) { if (h) lastHeader = i; });
@@ -227,16 +250,27 @@ function ensureLayout_(sheet) {
   // درج نمی‌شود تا جدول تایپ‌شده به‌هم نریزد.
   var nextCol = lastHeader + 1;
   if (missing.length) {
-    sheet.getRange(1, nextCol + 1, 1, missing.length).setValues([missing]);
+    // سرستون گمشده تک‌تک نوشته می‌شود: نوشتن گروهی در سلول کنار
+    // جدول تایپ‌شده ممکن است بی‌صدا جذب جدول شود و دیده نشود.
+    missing.forEach(function (h, i) {
+      sheet.getRange(1, nextCol + 1 + i).setValue(h);
+      col[h] = nextCol + i;
+    });
     try {
       sheet.getRange(1, nextCol + 1, 1, missing.length).setFontWeight('bold');
     } catch (e) {}
-    missing.forEach(function (h, i) { col[h] = nextCol + i; });
   }
-  var width = Math.max(lastCol, nextCol + missing.length);
+  var width = Math.max(lastCol, nextCol + missing.length, HEADERS.length);
 
-  var data = lastRow > 1
-    ? sheet.getRange(2, 1, lastRow - 1, width).getValues() : [];
+  var dataRange = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, width) : null;
+  var data = dataRange ? dataRange.getValues() : [];
+  // نمایش سلول‌ها هم خوانده می‌شود: ستون تاریخِ جدول تایپ‌شده مقدار
+  // را شیء Date برمی‌گرداند ولی نمایشش «۱۴۰۵/۱۰/۰۸» درست است؛ چنین
+  // سلولی خراب نیست و نباید هر همگام‌سازی «تعمیر» شمرده شود.
+  var display = null;
+  if (dataRange && typeof dataRange.getDisplayValues === 'function') {
+    try { display = dataRange.getDisplayValues(); } catch (e) { display = null; }
+  }
   var changedCols = {};
   function setCell_(row, headerName, value) {
     var c = col[headerName];
@@ -244,10 +278,11 @@ function ensureLayout_(sheet) {
   }
 
   var migrated = 0, repaired = 0;
-  data.forEach(function (row) {
+  data.forEach(function (row, rowIdx) {
     while (row.length < width) row.push('');
     var isEmpty = row.every(function (v) { return v === '' || v == null; });
     if (isEmpty) return;
+    var disp = (display && display[rowIdx]) || [];
     var filled = false, fixed = false;
 
     // ردیف جابه‌جاشدهٔ نسخهٔ قبلی: «هزینه/درآمد» زیر سرستون
@@ -260,23 +295,48 @@ function ensureLayout_(sheet) {
       fixed = true;
     }
 
-    // تاریخ شمسی: خراب یعنی شیت «1405/10/08» را تاریخ فرض کرده و
-    // عددی مثل -180513 ذخیره کرده، یا فرمت ماه شمسی به‌هم ریخته.
-    var shamsiCell = String(row[col['تاریخ شمسی']] || '');
-    var monthCell = String(row[col['ماه شمسی']] || '');
-    var badDate = !/^[0-9\u06F0-\u06F9]{4}\/[0-9\u06F0-\u06F9]{2}\/[0-9\u06F0-\u06F9]{2}$/
+    // تاریخ شمسی: خراب یعنی نمایش سلول واقعاً غلط است (مثل عدد
+    // -180513) یا ماه شمسی به‌هم ریخته. ولی ستون تاریخِ جدول
+    // تایپ‌شده مقدار را شیء Date (یا سریال) برمی‌گرداند در حالی که
+    // نمایشش «۱۴۰۵/۱۰/۰۸» درست است؛ آن خراب نیست و نباید هر بار
+    // «تعمیر» شمرده و بازنویسی شود (علت «۱۳ ردیف تعمیر شد» تکراری).
+    var shamsiRaw = row[col['تاریخ شمسی']];
+    var shamsiCell = String(shamsiRaw || '');
+    var monthRaw = row[col['ماه شمسی']];
+    var monthCell = String(monthRaw || '');
+    var expected = shamsiFromCell_(row[col['تاریخ میلادی']]);
+    var shamsiOk = /^[0-9\u06F0-\u06F9]{4}\/[0-9\u06F0-\u06F9]{2}\/[0-9\u06F0-\u06F9]{2}$/
       .test(shamsiCell);
-    var badMonth = !/^\d{4}-\d{2}$/.test(monthCell);
-    if (!badDate && /[0-9]/.test(shamsiCell)) {
+    if (!shamsiOk && expected) {
+      var dispShamsi = enDigits_(String(disp[col['تاریخ شمسی']] || '')).trim();
+      if (dispShamsi === enDigits_(expected.dateShamsi)) shamsiOk = true;
+      else if (shamsiRaw && typeof shamsiRaw.getFullYear === 'function' &&
+               dateMatchesShamsi_(shamsiRaw, expected, row[col['تاریخ میلادی']]))
+        shamsiOk = true;
+    }
+    var badDate = !shamsiOk;
+    var monthOk = /^\d{4}-\d{2}$/.test(monthCell);
+    if (!monthOk && expected) {
+      var dispMonth = enDigits_(String(disp[col['ماه شمسی']] || '')).trim();
+      if (dispMonth === expected.monthShamsi) monthOk = true;
+      else if (monthRaw && typeof monthRaw.getFullYear === 'function' &&
+               dateMatchesShamsi_(monthRaw, expected, row[col['تاریخ میلادی']]))
+        monthOk = true;
+    }
+    var badMonth = !monthOk;
+    if (!badDate && typeof shamsiRaw === 'string' && /[0-9]/.test(shamsiCell) &&
+        String(disp[col['تاریخ شمسی']] || '').trim() !==
+          (expected ? expected.dateShamsi : '')) {
       // تاریخ شمسی لاتینِ سالم به ارقام فارسی تبدیل شود تا شیت
-      // دوباره آن را به عدد سریال تبدیل نکند.
+      // دوباره آن را به عدد سریال تبدیل نکند؛ اگر نمایشش همین حالا
+      // فارسی و درست است، دستش نمی‌زنیم.
       setCell_(row, 'تاریخ شمسی', faDigits_(shamsiCell)); fixed = true;
     }
     if (badDate || badMonth || !row[col['نام ماه شمسی']]) {
       var sh = shamsiFromCell_(row[col['تاریخ میلادی']]);
       if (sh) {
-        var wasCorrupt = (shamsiCell !== '' && badDate) ||
-          (monthCell !== '' && badMonth);
+        var wasCorrupt = ((shamsiRaw !== '' && shamsiRaw != null) && badDate) ||
+          ((monthRaw !== '' && monthRaw != null) && badMonth);
         setCell_(row, 'تاریخ میلادی', dateText_(row[col['تاریخ میلادی']]));
         setCell_(row, 'تاریخ شمسی', sh.dateShamsi);
         setCell_(row, 'ماه شمسی', sh.monthShamsi);
@@ -296,7 +356,10 @@ function ensureLayout_(sheet) {
     // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
     // به «۱۴۰۵/۱۰/۰۸ ۰۸:۴۲» (شمسی + ساعت تهران) تبدیل شود.
     var createdCell = row[col['زمان ثبت']];
-    if (createdCell && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
+    // شیء Date در ستون تایپ‌شده معتبر است و نمایشش درست است؛
+    // بازنویسی‌اش هر بار «تعمیر» تکراری می‌سازد. فقط رشته‌های
+    // ISO/لاتین قدیمی تمیز می‌شوند.
+    if (createdCell && typeof createdCell !== 'object' && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
         .test(String(createdCell))) {
       var clean = cleanCreatedAt_(createdCell);
       if (clean) { setCell_(row, 'زمان ثبت', clean); fixed = true; }
@@ -306,11 +369,19 @@ function ensureLayout_(sheet) {
     if (fixed) repaired++;
   });
 
-  // فقط ستون‌های تغییرکرده نوشته می‌شوند، نه کل جدول.
+  // فقط ستون‌های تغییرکرده نوشته می‌شوند، نه کل جدول. ستون‌های
+  // بیرون پهنای جدول تایپ‌شده (مثل «نوع» در ستون دهم) تک‌تک
+  // نوشته می‌شوند تا نوشتن گروهی جذب جدول نشود.
   Object.keys(changedCols).forEach(function (c) {
     var idx = Number(c);
-    sheet.getRange(2, idx + 1, data.length, 1)
-      .setValues(data.map(function (row) { return [row[idx]]; }));
+    if (idx >= 9) {
+      data.forEach(function (row, i) {
+        sheet.getRange(2 + i, idx + 1).setValue(row[idx]);
+      });
+    } else {
+      safeSetValues_(sheet, 2, idx + 1,
+        data.map(function (row) { return [row[idx]]; }));
+    }
   });
 
   return { migrated: migrated, repaired: repaired,
@@ -434,6 +505,23 @@ function gregorianToJalali_(gy, gm, gd) {
 function pad2_(n) { return (n < 10 ? '0' : '') + n; }
 function faDigits_(s) {
   return String(s).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[+d]; });
+}
+function enDigits_(s) {
+  return String(s)
+    .replace(/[\u06F0-\u06F9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d); })
+    .replace(/[\u0660-\u0669]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); });
+}
+// شیء Date برگشتی از ستون تایپ‌شده وقتی معتبر است که یا خودش تاریخ
+// شمسیِ مورد انتظار باشد (شیت «1405/10/08» را تاریخ میلادی فرض
+// کرده) یا تاریخ میلادی ردیف باشد که شمسی‌اش همان مورد انتظار است.
+function dateMatchesShamsi_(d, expected, gregCell) {
+  if (!d || typeof d.getFullYear !== 'function' || isNaN(d)) return false;
+  var exp = enDigits_(expected.dateShamsi).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);
+  if (exp && d.getFullYear() === +exp[1] && d.getMonth() + 1 === +exp[2] &&
+      d.getDate() === +exp[3]) return true;
+  var g = dateParts_(gregCell);
+  return !!(g && d.getFullYear() === g.y && d.getMonth() + 1 === g.m &&
+            d.getDate() === g.d);
 }
 function shamsiFields_(gy, gm, gd) {
   var j = gregorianToJalali_(gy, gm, gd);
