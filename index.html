@@ -48,8 +48,24 @@
     <div id="list"></div>
     <p id="empty" class="empty">هنوز هزینه‌ای ثبت نشده. اولین هزینه رو با صدا بگو 🎤</p>
   </section>
+  <section class="card">
+    <details id="sheet-settings">
+      <summary>🔗 اتصال به گوگل شیت</summary>
+      <p class="hint">اگه اتصال رو تنظیم کنی، هزینه‌ها به گوگل‌شیت خودت هم فرستاده می‌شن (راهنمای ساختش توی README مخزن برنامه‌ست). آدرس و رمز فقط روی همین گوشی ذخیره می‌شن.</p>
+      <form id="sheet-form">
+        <input id="s-url" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+        <input id="s-token" type="password" dir="ltr" placeholder="رمز (TOKEN)" autocomplete="off">
+        <div class="preview-actions">
+          <button type="submit" class="btn primary">ذخیره اتصال</button>
+          <button type="button" id="s-test" class="btn">تست اتصال</button>
+        </div>
+      </form>
+      <button id="s-sync" class="btn primary wide">🔄 همگام‌سازی با شیت</button>
+      <div id="s-status" class="status"></div>
+    </details>
+  </section>
   <footer>
-    <p>صدا و هزینه‌ها فقط روی گوشی خودت می‌مونن؛ هیچی به سرور فرستاده نمی‌شه.<br>
+    <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)</p>
   </footer>
 </main>

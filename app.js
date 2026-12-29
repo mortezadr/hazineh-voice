@@ -12,6 +12,7 @@ let expenses = loadExpenses();
 function addExpense(amount, title, category) {
   expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, ts: Date.now() });
   saveExpenses(expenses); renderList();
+  autoSyncSheet(); // non-blocking; silent if not configured/offline
 }
 
 /* ---------- list / totals ---------- */
@@ -66,6 +67,96 @@ $("export").onclick = () => {
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   a.download = "hazineh.csv"; a.click(); URL.revokeObjectURL(a.href);
 };
+
+/* ---------- Google Sheets sync (Apps Script Web App) ---------- */
+const SHEET_CFG_KEY = "hazineh-sheet-config-v1";
+const SYNCED_KEY = "hazineh-sheet-synced-v1";
+const loadSheetCfg = () => { try { return JSON.parse(localStorage.getItem(SHEET_CFG_KEY)) || {}; } catch { return {}; } };
+const loadSyncedIds = () => { try { return new Set(JSON.parse(localStorage.getItem(SYNCED_KEY)) || []); } catch { return new Set(); } };
+const saveSyncedIds = set => localStorage.setItem(SYNCED_KEY, JSON.stringify([...set]));
+const sheetStatus = msg => { const el = $("s-status"); if (el) el.textContent = msg; };
+const unsyncedExpenses = () => { const s = loadSyncedIds(); return expenses.filter(e => !s.has(e.id)); };
+const toSheetRow = e => ({
+  id: e.id,
+  dateISO: new Date(e.ts).toISOString().slice(0, 10),
+  amount: e.amount, title: e.title, category: e.category,
+  createdAt: new Date(e.ts).toISOString()
+});
+
+async function syncToSheet(manual) {
+  const cfg = loadSheetCfg();
+  if (!cfg.url || !cfg.token) {
+    if (manual) sheetStatus("⚠️ اول آدرس و رمز اتصال رو وارد و ذخیره کن.");
+    return false;
+  }
+  const pending = unsyncedExpenses();
+  if (!pending.length) {
+    if (manual) sheetStatus("✅ همه هزینه‌ها قبلاً با شیت همگام شدن؛ چیزی برای فرستادن نیست.");
+    return true;
+  }
+  if (!navigator.onLine) {
+    if (manual) sheetStatus("⚠️ اینترنت نیست؛ بعداً دوباره همگام‌سازی کن.");
+    return false;
+  }
+  if (manual) sheetStatus("در حال همگام‌سازی…");
+  try {
+    // text/plain avoids CORS preflight, which Apps Script cannot answer;
+    // the script parses the body as JSON itself.
+    const r = await fetch(cfg.url, {
+      method: "POST", mode: "cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ token: cfg.token, expenses: pending.map(toSheetRow) })
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.ok)
+      throw new Error((data && data.error) || ("HTTP " + r.status));
+    const synced = loadSyncedIds();
+    pending.forEach(e => synced.add(e.id));
+    saveSyncedIds(synced);
+    sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).`);
+    return true;
+  } catch (err) {
+    sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");
+    return false;
+  }
+}
+function autoSyncSheet() {
+  const cfg = loadSheetCfg();
+  if (cfg.url && cfg.token && navigator.onLine) syncToSheet(false).catch(() => {});
+}
+
+(function initSheetSettings() {
+  const cfg = loadSheetCfg();
+  if (cfg.url) $("s-url").value = cfg.url;
+  if (cfg.token) $("s-token").value = cfg.token;
+  if (cfg.url && cfg.token) {
+    const n = unsyncedExpenses().length;
+    sheetStatus(n ? `اتصال تنظیم شده؛ ${faNum(n)} هزینه هنوز به شیت نرفته.` : "✅ اتصال تنظیم شده و همه هزینه‌ها همگام‌ان.");
+  }
+  $("sheet-form").addEventListener("submit", ev => {
+    ev.preventDefault();
+    const url = $("s-url").value.trim(), token = $("s-token").value.trim();
+    if (!url || !token) { sheetStatus("⚠️ آدرس و رمز هر دو لازمن."); return; }
+    localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
+    sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
+  });
+  $("s-test").onclick = async () => {
+    const url = $("s-url").value.trim() || loadSheetCfg().url;
+    if (!url) { sheetStatus("⚠️ اول آدرس Web App رو وارد کن."); return; }
+    sheetStatus("در حال تست اتصال…");
+    try {
+      const r = await fetch(url, { method: "GET", mode: "cors" });
+      const data = await r.json().catch(() => null);
+      if (r.ok && data && data.ok && data.service === "hazineh-voice")
+        sheetStatus("✅ اتصال درسته؛ اسکریپت جواب داد. حالا «همگام‌سازی با شیت» رو بزن.");
+      else
+        sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
+    } catch (err) {
+      sheetStatus("⚠️ اتصال نشد: " + err.message);
+    }
+  };
+  $("s-sync").onclick = () => syncToSheet(true);
+})();
 
 /* ---------- preview cards (confirm before save) ---------- */
 function showPreview(items, transcript) {

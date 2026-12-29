@@ -1,7 +1,7 @@
 // هزینه‌یار صوتی (نسخه GitHub Pages) service worker: app shell precache + runtime cache.
 // Model + wasm files are cross-origin (GitHub) and cached explicitly by app.js in
 // "hazineh-models-v1"; keep that cache across shell updates.
-const CACHE = "hazineh-v3-pages";
+const CACHE = "hazineh-v4-pages";
 const KEEP = [CACHE, "hazineh-models-v1"];
 const SHELL = ["./", "index.html", "style.css", "app.js", "parser.js",
   "manifest.webmanifest", "icon.svg"];
