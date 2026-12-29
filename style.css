@@ -73,6 +73,21 @@ form#manual-form { display: grid; gap: 8px; }
 .expense .e-amount { font-weight: 700; white-space: nowrap; }
 .expense .e-del { border: none; background: none; cursor: pointer; font-size: 16px; padding: 4px; }
 .empty { text-align: center; color: #5f8a86; }
+.month-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.month-nav strong { font-size: 17px; }
+.month-nav .btn:disabled { opacity: .4; cursor: default; }
+.report-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.report-cards > div { text-align: center; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 12px; padding: 10px 6px; }
+.report-cards strong { font-size: 16px; display: block; margin-top: 2px; }
+.report-compare { text-align: center; font-size: 14px; margin: 4px 0 14px; color: #115e59; }
+.report-compare .up { color: #dc2626; font-weight: 700; }
+.report-compare .down { color: #0f766e; font-weight: 700; }
+.cat-row { margin-bottom: 10px; }
+.cat-head { display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px; }
+.cat-head .c-amount { font-weight: 700; white-space: nowrap; }
+.cat-bar { height: 14px; background: #f0fdfa; border-radius: 999px; overflow: hidden; }
+.cat-fill { height: 100%; border-radius: 999px; min-width: 4px; transition: width .3s; }
+.report h3, #report h3 { font-size: 15px; margin: 16px 0 6px; color: #115e59; }
 details summary { font-size: 18px; font-weight: 700; cursor: pointer; }
 .hint { font-size: 13px; color: #5f8a86; line-height: 1.9; }
 form#sheet-form { display: grid; gap: 8px; margin-bottom: 10px; }

@@ -46,7 +46,55 @@ function renderList() {
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
     expenses = expenses.filter(e => e.id !== b.dataset.del); saveExpenses(expenses); renderList();
   });
+  renderReport();
 }
+
+/* ---------- monthly report (Shamsi) ---------- */
+const CAT_COLORS = { "خوراکی": "#0f766e", "حمل‌ونقل": "#2563eb", "قبض و خدمات": "#d97706",
+  "خرید خانه": "#7c3aed", "سلامت": "#dc2626", "تفریح": "#db2777", "سایر": "#64748b" };
+const faPct = n => Number(n.toFixed(1)).toLocaleString("fa-IR") + "٪";
+const currentShamsi = () => { const d = new Date();
+  return window.HazinehParser.gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
+let reportMonth = (() => { const j = currentShamsi(); return { jy: j.jy, jm: j.jm }; })();
+function renderReport() {
+  const box = $("report"); if (!box) return;
+  const r = window.HazinehParser.monthlyReport(expenses, reportMonth.jy, reportMonth.jm, new Date());
+  $("r-month").textContent = r.monthName;
+  const cur = currentShamsi();
+  $("r-next").disabled = reportMonth.jy === cur.jy && reportMonth.jm === cur.jm;
+  if (!r.count) {
+    box.innerHTML = `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`;
+    return;
+  }
+  let compare;
+  if (!r.prev.total) compare = `ماه قبل (${r.prev.monthName}) هزینه‌ای ثبت نشده بود.`;
+  else if (r.diff === 0) compare = `دقیقاً به اندازه ${r.prev.monthName} خرج کردی.`;
+  else {
+    const up = r.diff > 0;
+    compare = `نسبت به ${r.prev.monthName}: <span class="${up ? "up" : "down"}">${up ? "▲" : "▼"} ${faNum(Math.abs(r.diff))} تومان (${faPct(Math.abs(r.diffPercent))}) ${up ? "بیشتر" : "کمتر"}</span>`;
+  }
+  const bars = r.categories.map(c => `
+    <div class="cat-row">
+      <div class="cat-head"><span>${escapeHtml(c.category)}</span>
+      <span class="c-amount">${faNum(c.total)} تومان · ${faPct(c.percent)}</span></div>
+      <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${CAT_COLORS[c.category] || "#64748b"}"></div></div>
+    </div>`).join("");
+  const top = r.top.map((e, i) => `<div class="expense"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
+    `<span class="e-cat">${escapeHtml(e.category)}</span>` +
+    `<span class="e-amount">${faNum(e.amount)} تومان</span></div>`).join("");
+  box.innerHTML = `
+    <div class="report-cards">
+      <div><span class="t-label">جمع ماه</span><strong>${faNum(r.total)} تومان</strong></div>
+      <div><span class="t-label">تعداد هزینه</span><strong>${faNum(r.count)}</strong></div>
+      <div><span class="t-label">میانگین روزانه</span><strong>${faNum(Math.round(r.dailyAverage))} تومان</strong></div>
+      <div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>
+    </div>
+    <p class="report-compare">${compare}</p>
+    <h3>هزینه‌ها به تفکیک دسته</h3>${bars}
+    <h3>۵ هزینه بزرگ ماه</h3>${top}`;
+}
+$("r-prev").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, -1); renderReport(); };
+$("r-next").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, 1); renderReport(); };
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ---------- manual add + export ---------- */

@@ -188,6 +188,60 @@
     return String(s).replace(/[0-9]/g, function (d) { return "۰۱۲۳۴۵۶۷۸۹"[+d]; });
   }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function j2d(jy, jm, jd) {
+    var r = jalCal(jy);
+    return g2d(r.gy, 3, r.march) + (jm - 1) * 31 - jDiv(jm, 7) * (jm - 7) + jd - 1;
+  }
+  function shamsiMonthDays(jy, jm) {
+    var ny = jm === 12 ? jy + 1 : jy, nm = jm === 12 ? 1 : jm + 1;
+    return j2d(ny, nm, 1) - j2d(jy, jm, 1);
+  }
+  function shiftShamsiMonth(jy, jm, delta) {
+    var t = jy * 12 + (jm - 1) + delta;
+    return { jy: Math.floor(t / 12), jm: (t % 12) + 1 };
+  }
+  function expenseShamsi(e) {
+    var d = new Date(e.ts);
+    return gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+  // Pure monthly aggregation over local expenses for one Shamsi month.
+  // now: JS Date used only to decide elapsed days of the current month.
+  function monthlyReport(expenses, jy, jm, now) {
+    var prev = shiftShamsiMonth(jy, jm, -1);
+    var inMonth = [], prevTotal = 0;
+    (expenses || []).forEach(function (e) {
+      if (!e || !isFinite(e.amount) || !isFinite(e.ts)) return;
+      var j = expenseShamsi(e);
+      if (j.jy === jy && j.jm === jm) inMonth.push(e);
+      else if (j.jy === prev.jy && j.jm === prev.jm) prevTotal += e.amount;
+    });
+    var total = inMonth.reduce(function (s, e) { return s + e.amount; }, 0);
+    var byCat = {};
+    inMonth.forEach(function (e) {
+      var c = e.category || "سایر";
+      byCat[c] = (byCat[c] || 0) + e.amount;
+    });
+    var categories = Object.keys(byCat).map(function (c) {
+      return { category: c, total: byCat[c], percent: total ? byCat[c] * 100 / total : 0 };
+    }).sort(function (a, b) { return b.total - a.total; });
+    var sorted = inMonth.slice().sort(function (a, b) { return b.amount - a.amount; });
+    var daysInMonth = shamsiMonthDays(jy, jm);
+    var elapsedDays = daysInMonth;
+    if (now) {
+      var nj = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+      if (nj.jy === jy && nj.jm === jm) elapsedDays = nj.jd;
+    }
+    var diff = total - prevTotal;
+    return {
+      jy: jy, jm: jm, monthName: SHAMSI_MONTHS[jm - 1] + " " + faDigits(jy),
+      total: total, count: inMonth.length, categories: categories,
+      largest: sorted.length ? sorted[0] : null, top: sorted.slice(0, 5),
+      daysInMonth: daysInMonth, elapsedDays: elapsedDays,
+      dailyAverage: elapsedDays ? total / elapsedDays : 0,
+      prev: { jy: prev.jy, jm: prev.jm, monthName: SHAMSI_MONTHS[prev.jm - 1] + " " + faDigits(prev.jy), total: prevTotal },
+      diff: diff, diffPercent: prevTotal ? diff * 100 / prevTotal : null
+    };
+  }
   // date: JS Date (local components used) -> sheet fields
   function shamsiFields(date) {
     var j = gregorianToJalali(date.getFullYear(), date.getMonth() + 1, date.getDate());
@@ -198,7 +252,7 @@
     };
   }
 
-  var api = { gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
