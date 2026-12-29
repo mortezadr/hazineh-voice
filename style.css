@@ -188,3 +188,10 @@ footer a{color:var(--teal-700)}
 /* مبلغ با جداکنندهٔ هزارگان: درشت و خوانا برای تأیید */
 .amount-input{font-weight:700;text-align:center;letter-spacing:.02em}
 .p-amount{font-size:1.3rem!important;font-weight:800!important;color:#0b5563;background:#e8f6f3!important;border-color:#9fd8cc!important}
+
+/* ---------- settings (compact) ---------- */
+#settings-card{padding-top:14px;padding-bottom:14px}
+.settings-sub{font-size:15px;margin:14px 0 4px;color:var(--teal-800)}
+#cards-list .expense{padding:8px 4px;font-size:14.5px}
+.compact-form{margin-top:10px}
+.compact-form input{margin-bottom:8px}
