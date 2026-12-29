@@ -278,7 +278,8 @@ async function syncToSheet(manual) {
       (data.deleted ? `، ${faNum(data.deleted)} مورد حذف شد` : "") +
       ` (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
       (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
-      (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
+      (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : "") +
+      (data.typeColumnAdded ? " ستون «نوع» هم به انتهای شیت اضافه شد." : ""));
     return true;
   } catch (err) {
     sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");
@@ -314,12 +315,12 @@ function autoSyncSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 14)
+        if (data.version >= 15)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۱۴) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۱۵) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");

@@ -22,7 +22,9 @@
 // این نسخه علاوه بر ثبت هزینه و درآمد جدید، ویرایش و حذف آن‌ها را
 // هم با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
 // را خودکار تعمیر می‌کند. ستون «نوع» (هزینه/درآمد) خودکار به
-// شیت‌های قبلی اضافه می‌شود و ردیف‌های قدیمی «هزینه» حساب می‌شوند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
+// انتهای شیت‌های قبلی اضافه می‌شود (بدون پاک‌کردن یا بازنویسی کل
+// شیت، تا در جدول‌های تایپ‌شده هم کار کند) و ردیف‌های قدیمی
+// «هزینه» حساب می‌شوند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
 // (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند؛ در جدول‌های
 // تایپ‌شدهٔ گوگل‌شیت (typed column) هم همگام‌سازی قطع نمی‌شود.
 //
@@ -30,7 +32,7 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 14;
+var SCRIPT_VERSION = 15;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -64,31 +66,40 @@ function doPost(e) {
     lock.waitLock(30000);
     try {
       var sheet = getSheet_();
-      var layout = ensureLayout_(sheet); // ستون‌های شمسی + تعمیر ردیف‌های قبلی
-      var migrated = layout.migrated, repaired = layout.repaired;
-      // نقشه شناسه ← شماره ردیف
+      var layout = ensureLayout_(sheet); // ستون‌های گمشده + تعمیر ردیف‌های قبلی
+      var col = layout.col, width = layout.width;
+      // نقشه شناسه ← شماره ردیف (ستون شناسه با اسم سرستون پیدا می‌شود)
       function idRowMap_() {
         var map = {}, lr = sheet.getLastRow();
         if (lr > 1) {
-          var ids = sheet.getRange(2, 1, lr - 1, 1).getValues();
+          var ids = sheet.getRange(2, col['شناسه'] + 1, lr - 1, 1).getValues();
           for (var i = 0; i < ids.length; i++) map[String(ids[i][0])] = i + 2;
         }
         return map;
       }
-      function rowFor_(x, keepCreatedAt) {
+      // ردیف با ترتیب واقعی ستون‌های همین شیت ساخته می‌شود (نه ترتیب
+      // ثابت)؛ ستون‌های اضافهٔ کاربر در ویرایش دست‌نخورده می‌مانند.
+      function rowFor_(x, keepCreatedAt, existingRow) {
         var sh = shamsiFor_(x); // از برنامه می‌آید؛ اگر نبود، اینجا حساب می‌شود
-        return [
-          String(x.id || ''),
-          String(x.dateISO || ''),
-          sh.dateShamsi, sh.monthShamsi, sh.monthNameShamsi,
-          Number(x.amount) || 0,
-          String(x.title || ''),
-          String(x.category || ''),
-          typeText_(x.type),
+        var vals = {
+          'شناسه': String(x.id || ''),
+          'تاریخ میلادی': String(x.dateISO || ''),
+          'تاریخ شمسی': sh.dateShamsi,
+          'ماه شمسی': sh.monthShamsi,
+          'نام ماه شمسی': sh.monthNameShamsi,
+          'مبلغ (تومان)': Number(x.amount) || 0,
+          'عنوان': String(x.title || ''),
+          'دسته': String(x.category || ''),
+          'نوع': typeText_(x.type),
           // در ویرایش، «زمان ثبت» اصلی ردیف حفظ می‌شود.
-          keepCreatedAt || cleanCreatedAt_(x.createdAtLocal) ||
+          'زمان ثبت': keepCreatedAt || cleanCreatedAt_(x.createdAtLocal) ||
             cleanCreatedAt_(x.createdAt) || ''
-        ];
+        };
+        var row = [];
+        for (var i = 0; i < width; i++)
+          row.push(existingRow && existingRow[i] !== undefined ? existingRow[i] : '');
+        HEADERS.forEach(function (h) { row[col[h]] = vals[h]; });
+        return row;
       }
 
       // ۱) هزینه‌های جدید (تکراری‌ها رد می‌شوند)
@@ -99,13 +110,13 @@ function doPost(e) {
         var id = String(x.id || '');
         if (!id || existing[id]) continue;
         existing[id] = -1;
-        rows.push(rowFor_(x, ''));
+        rows.push(rowFor_(x, '', null));
       }
       if (rows.length) {
         var startRow = sheet.getLastRow() + 1;
         // تاریخ شمسی با ارقام فارسی نوشته می‌شود تا شیت آن را تاریخ
         // میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
-        sheet.getRange(startRow, 1, rows.length, HEADERS.length).setValues(rows);
+        sheet.getRange(startRow, 1, rows.length, width).setValues(rows);
       }
 
       // ۲) ویرایش‌ها: ردیف با شناسه پیدا و بازنویسی می‌شود؛
@@ -119,12 +130,13 @@ function doPost(e) {
           if (!uid) continue;
           var uRow = mapU[uid];
           if (uRow) {
-            var keep = sheet.getRange(uRow, 10, 1, 1).getValues()[0][0];
-            sheet.getRange(uRow, 1, 1, HEADERS.length)
-              .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''))]);
+            var cur = sheet.getRange(uRow, 1, 1, width).getValues()[0];
+            var keep = cur[col['زمان ثبت']];
+            sheet.getRange(uRow, 1, 1, width)
+              .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''), cur)]);
           } else {
             var aRow = sheet.getLastRow() + 1;
-            sheet.getRange(aRow, 1, 1, HEADERS.length).setValues([rowFor_(ux, '')]);
+            sheet.getRange(aRow, 1, 1, width).setValues([rowFor_(ux, '', null)]);
             mapU[uid] = aRow;
           }
           updated++;
@@ -147,7 +159,9 @@ function doPost(e) {
 
       return jsonOut_({
         ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
-        migrated: migrated, repaired: repaired,
+        migrated: layout.migrated, repaired: layout.repaired,
+        typeColumnAdded: !!layout.typeColumnAdded,
+        columnsAdded: layout.columnsAdded || [],
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {
@@ -164,114 +178,144 @@ function getSheet_() {
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_NAME);
     sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-    sheet.setFrozenRows(1);
+    try { sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold'); } catch (e) {}
+    try { sheet.setFrozenRows(1); } catch (e) {}
   }
   return sheet;
 }
 
-// اگر برگه با قالب قدیمی (بدون ستون‌های شمسی) ساخته شده، سرستون‌ها
-// به قالب جدید تبدیل و تاریخ شمسی ردیف‌های قبلی از روی تاریخ
-// میلادی‌شان پر می‌شود. تعداد ردیف‌های کامل‌شده برگردانده می‌شود.
+// قالب شیت را سر جا مرتب می‌کند، بدون پاک‌کردن یا بازنویسی کل شیت
+// (در جدول‌های تایپ‌شدهٔ گوگل‌شیت بازنویسی سرستون‌ها انجام نمی‌شود
+// و ستون جدید ظاهر نمی‌شد):
+// - ستون‌ها با اسم سرستون پیدا می‌شوند، هر ترتیبی که باشند.
+// - سرستون گمشده (مثل «نوع») در اولین سلول خالی بعد از سرستون‌های
+//   موجود، یعنی انتهای جدول، اضافه می‌شود؛ داده‌های قبلی دست
+//   نمی‌خورند و ردیف‌های قدیمی «هزینه» می‌شوند.
+// - تعمیرها (تاریخ شمسی خراب، «زمان ثبت» قدیمی) فقط در همان ستون
+//   و همان ردیف‌ها نوشته می‌شوند.
 function ensureLayout_(sheet) {
+  var col = {};
   var lastRow = sheet.getLastRow();
   if (lastRow === 0) {
     sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-    sheet.setFrozenRows(1);
-    return { migrated: 0, repaired: 0 };
+    try { sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold'); } catch (e) {}
+    try { sheet.setFrozenRows(1); } catch (e) {}
+    HEADERS.forEach(function (h, i) { col[h] = i; });
+    return { migrated: 0, repaired: 0, typeColumnAdded: false,
+             columnsAdded: [], col: col, width: HEADERS.length };
   }
+
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
     .map(function (v) { return String(v || '').trim(); });
-  var isNew = header.length >= HEADERS.length &&
-    HEADERS.every(function (h, i) { return header[i] === h; });
-  var data = lastRow > 1
-    ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+  var lastHeader = -1;
+  header.forEach(function (h, i) { if (h) lastHeader = i; });
 
-  if (isNew) {
-    // قالب جدید است؛ ردیف‌های خالی پر و ردیف‌های خراب تعمیر شوند.
-    // خراب یعنی شیت «1405/10/08» را تاریخ فرض کرده و عددی مثل
-    // -180513 ذخیره کرده، یا فرمت ماه شمسی به‌هم ریخته است.
-    var filled = 0, repaired = 0, dirty = false;
-    data.forEach(function (row) {
-      var badDate = !/^[0-9\u06F0-\u06F9]{4}\/[0-9\u06F0-\u06F9]{2}\/[0-9\u06F0-\u06F9]{2}$/
-        .test(String(row[2] || ''));
-      var badMonth = !/^\d{4}-\d{2}$/.test(String(row[3] || ''));
-      var rowRepaired = false;
+  var ALIASES = { 'تاریخ میلادی': ['تاریخ'], 'مبلغ (تومان)': ['مبلغ'] };
+  HEADERS.forEach(function (h) {
+    var idx = header.indexOf(h);
+    if (idx === -1 && ALIASES[h]) {
+      for (var i = 0; i < ALIASES[h].length && idx === -1; i++)
+        idx = header.indexOf(ALIASES[h][i]);
+    }
+    if (idx !== -1) col[h] = idx;
+  });
+  var missing = HEADERS.filter(function (h) { return col[h] === undefined; });
+  var typeColumnAdded = missing.indexOf('نوع') !== -1;
+
+  // سرستون‌های گمشده به انتها اضافه می‌شوند؛ هیچ ستونی جابه‌جا یا
+  // درج نمی‌شود تا جدول تایپ‌شده به‌هم نریزد.
+  var nextCol = lastHeader + 1;
+  if (missing.length) {
+    sheet.getRange(1, nextCol + 1, 1, missing.length).setValues([missing]);
+    try {
+      sheet.getRange(1, nextCol + 1, 1, missing.length).setFontWeight('bold');
+    } catch (e) {}
+    missing.forEach(function (h, i) { col[h] = nextCol + i; });
+  }
+  var width = Math.max(lastCol, nextCol + missing.length);
+
+  var data = lastRow > 1
+    ? sheet.getRange(2, 1, lastRow - 1, width).getValues() : [];
+  var changedCols = {};
+  function setCell_(row, headerName, value) {
+    var c = col[headerName];
+    if (row[c] !== value) { row[c] = value; changedCols[c] = true; }
+  }
+
+  var migrated = 0, repaired = 0;
+  data.forEach(function (row) {
+    while (row.length < width) row.push('');
+    var isEmpty = row.every(function (v) { return v === '' || v == null; });
+    if (isEmpty) return;
+    var filled = false, fixed = false;
+
+    // ردیف جابه‌جاشدهٔ نسخهٔ قبلی: «هزینه/درآمد» زیر سرستون
+    // «زمان ثبت» نوشته شده و ساعت ثبت در ستون بی‌سرستون بعدی است.
+    var createdIdx = col['زمان ثبت'], typeIdx = col['نوع'];
+    if (typeColumnAdded && (row[createdIdx] === 'هزینه' || row[createdIdx] === 'درآمد')) {
+      var shiftedTime = cleanCreatedAt_(row[typeIdx]);
+      setCell_(row, 'نوع', row[createdIdx]);
+      setCell_(row, 'زمان ثبت', shiftedTime || '');
+      fixed = true;
+    }
+
+    // تاریخ شمسی: خراب یعنی شیت «1405/10/08» را تاریخ فرض کرده و
+    // عددی مثل -180513 ذخیره کرده، یا فرمت ماه شمسی به‌هم ریخته.
+    var shamsiCell = String(row[col['تاریخ شمسی']] || '');
+    var monthCell = String(row[col['ماه شمسی']] || '');
+    var badDate = !/^[0-9\u06F0-\u06F9]{4}\/[0-9\u06F0-\u06F9]{2}\/[0-9\u06F0-\u06F9]{2}$/
+      .test(shamsiCell);
+    var badMonth = !/^\d{4}-\d{2}$/.test(monthCell);
+    if (!badDate && /[0-9]/.test(shamsiCell)) {
       // تاریخ شمسی لاتینِ سالم به ارقام فارسی تبدیل شود تا شیت
       // دوباره آن را به عدد سریال تبدیل نکند.
-      if (!badDate && /[0-9]/.test(String(row[2]))) {
-        row[2] = faDigits_(row[2]); rowRepaired = true; dirty = true;
-      }
-      if (badDate || badMonth || !row[4]) {
-        var sh = shamsiFromCell_(row[1]);
-        if (sh) {
-          var wasCorrupt = (row[2] !== '' && row[2] != null && badDate) ||
-            (row[3] !== '' && row[3] != null && badMonth);
-          row[1] = dateText_(row[1]);
-          row[2] = sh.dateShamsi; row[3] = sh.monthShamsi; row[4] = sh.monthNameShamsi;
-          if (wasCorrupt) rowRepaired = true; else filled++;
-          dirty = true;
-        }
-      }
-      // ستون «نوع»: فقط «هزینه» یا «درآمد» معتبر است.
-      if (row[8] !== 'هزینه' && row[8] !== 'درآمد') {
-        if (row[8] !== '' && row[8] != null) rowRepaired = true; else filled++;
-        row[8] = 'هزینه'; dirty = true;
-      }
-      // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
-      // به «1405/10/08 08:42» (شمسی + ساعت تهران) تبدیل شود.
-      if (row[9] && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
-          .test(String(row[9]))) {
-        var clean = cleanCreatedAt_(row[9]);
-        if (clean) { row[9] = clean; rowRepaired = true; dirty = true; }
-      }
-      if (rowRepaired) repaired++;
-    });
-    if (dirty) {
-      var outData = data.map(function (row) {
-        var r = row.slice(0, HEADERS.length);
-        while (r.length < HEADERS.length) r.push('');
-        return r;
-      });
-      sheet.getRange(2, 1, outData.length, HEADERS.length).setValues(outData);
+      setCell_(row, 'تاریخ شمسی', faDigits_(shamsiCell)); fixed = true;
     }
-    return { migrated: filled, repaired: repaired };
-  }
+    if (badDate || badMonth || !row[col['نام ماه شمسی']]) {
+      var sh = shamsiFromCell_(row[col['تاریخ میلادی']]);
+      if (sh) {
+        var wasCorrupt = (shamsiCell !== '' && badDate) ||
+          (monthCell !== '' && badMonth);
+        setCell_(row, 'تاریخ میلادی', dateText_(row[col['تاریخ میلادی']]));
+        setCell_(row, 'تاریخ شمسی', sh.dateShamsi);
+        setCell_(row, 'ماه شمسی', sh.monthShamsi);
+        setCell_(row, 'نام ماه شمسی', sh.monthNameShamsi);
+        if (wasCorrupt) fixed = true; else filled = true;
+      }
+    }
 
-  // قالب قدیمی/ناشناخته: ستون‌ها با اسم سرستون پیدا می‌شوند.
-  var col = {};
-  header.forEach(function (h, i) { col[h] = i; });
-  function pick(row, names) {
-    for (var i = 0; i < names.length; i++) {
-      if (col[names[i]] !== undefined) return row[col[names[i]]];
+    // ستون «نوع»: فقط «هزینه» یا «درآمد» معتبر است؛ ردیف‌های
+    // قدیمی (خالی) هزینه حساب می‌شوند.
+    var typeCell = row[col['نوع']];
+    if (typeCell !== 'هزینه' && typeCell !== 'درآمد') {
+      if (typeCell !== '' && typeCell != null) fixed = true; else filled = true;
+      setCell_(row, 'نوع', 'هزینه');
     }
-    return '';
-  }
-  var migrated = 0;
-  var newData = data.map(function (row) {
-    var dateCell = pick(row, ['تاریخ میلادی', 'تاریخ']);
-    var sh = shamsiFromCell_(dateCell) ||
-      { dateShamsi: '', monthShamsi: '', monthNameShamsi: '' };
-    if (sh.dateShamsi) migrated++;
-    return [
-      pick(row, ['شناسه']),
-      dateText_(dateCell),
-      sh.dateShamsi, sh.monthShamsi, sh.monthNameShamsi,
-      pick(row, ['مبلغ (تومان)', 'مبلغ']),
-      pick(row, ['عنوان']),
-      pick(row, ['دسته']),
-      typeText_(pick(row, ['نوع'])),
-      cleanCreatedAt_(pick(row, ['زمان ثبت'])) || pick(row, ['زمان ثبت'])
-    ];
+
+    // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
+    // به «۱۴۰۵/۱۰/۰۸ ۰۸:۴۲» (شمسی + ساعت تهران) تبدیل شود.
+    var createdCell = row[col['زمان ثبت']];
+    if (createdCell && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
+        .test(String(createdCell))) {
+      var clean = cleanCreatedAt_(createdCell);
+      if (clean) { setCell_(row, 'زمان ثبت', clean); fixed = true; }
+    }
+
+    if (filled) migrated++;
+    if (fixed) repaired++;
   });
-  sheet.getRange(1, 1, Math.max(lastRow, 1), Math.max(lastCol, HEADERS.length)).clearContent();
-  sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
-  sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
-  sheet.setFrozenRows(1);
-  if (newData.length) sheet.getRange(2, 1, newData.length, HEADERS.length).setValues(newData);
-  return { migrated: migrated, repaired: 0 };
+
+  // فقط ستون‌های تغییرکرده نوشته می‌شوند، نه کل جدول.
+  Object.keys(changedCols).forEach(function (c) {
+    var idx = Number(c);
+    sheet.getRange(2, idx + 1, data.length, 1)
+      .setValues(data.map(function (row) { return [row[idx]]; }));
+  });
+
+  return { migrated: migrated, repaired: repaired,
+           typeColumnAdded: typeColumnAdded, columnsAdded: missing,
+           col: col, width: width };
 }
 
 // نوع ردیف: فقط «درآمد» درآمد است؛ بقیه (از جمله ردیف‌های قدیمی
