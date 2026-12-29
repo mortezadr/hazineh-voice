@@ -76,7 +76,7 @@ function doPost(e) {
           Number(x.amount) || 0,
           String(x.title || ''),
           String(x.category || ''),
-          String(x.createdAt || '')
+          cleanCreatedAt_(x.createdAtLocal) || cleanCreatedAt_(x.createdAt) || ''
         ]);
       }
       if (rows.length) {
@@ -139,6 +139,7 @@ function ensureLayout_(sheet) {
     data.forEach(function (row) {
       var badDate = !/^\d{4}\/\d{2}\/\d{2}$/.test(String(row[2] || ''));
       var badMonth = !/^\d{4}-\d{2}$/.test(String(row[3] || ''));
+      var rowRepaired = false;
       if (badDate || badMonth || !row[4]) {
         var sh = shamsiFromCell_(row[1]);
         if (sh) {
@@ -146,10 +147,17 @@ function ensureLayout_(sheet) {
             (row[3] !== '' && row[3] != null && badMonth);
           row[1] = dateText_(row[1]);
           row[2] = sh.dateShamsi; row[3] = sh.monthShamsi; row[4] = sh.monthNameShamsi;
-          if (wasCorrupt) repaired++; else filled++;
+          if (wasCorrupt) rowRepaired = true; else filled++;
           dirty = true;
         }
       }
+      // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
+      // به «1405/10/08 08:42» (شمسی + ساعت تهران) تبدیل شود.
+      if (row[8] && !/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(String(row[8]))) {
+        var clean = cleanCreatedAt_(row[8]);
+        if (clean) { row[8] = clean; rowRepaired = true; dirty = true; }
+      }
+      if (rowRepaired) repaired++;
     });
     // همیشه فرمت متن روی ستون‌های تاریخ اعمال شود (پیشگیری از خرابی بعدی)
     applyTextFormat_(sheet, 2, Math.max(data.length, 1));
@@ -179,7 +187,7 @@ function ensureLayout_(sheet) {
       pick(row, ['مبلغ (تومان)', 'مبلغ']),
       pick(row, ['عنوان']),
       pick(row, ['دسته']),
-      pick(row, ['زمان ثبت'])
+      cleanCreatedAt_(pick(row, ['زمان ثبت'])) || pick(row, ['زمان ثبت'])
     ];
   });
   sheet.getRange(1, 1, Math.max(lastRow, 1), Math.max(lastCol, HEADERS.length)).clearContent();
@@ -194,7 +202,34 @@ function ensureLayout_(sheet) {
 // ستون‌های B تا D (تاریخ میلادی، تاریخ شمسی، ماه شمسی) باید متن
 // بمانند؛ وگرنه شیت «1405/10/08» را تاریخ فرض و به عدد تبدیل می‌کند.
 function applyTextFormat_(sheet, startRow, numRows) {
-  if (numRows > 0) sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@');
+  if (numRows > 0) {
+    sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@');
+    sheet.getRange(startRow, 9, numRows, 1).setNumberFormat('@'); // زمان ثبت
+  }
+}
+
+// «زمان ثبت» تمیز: تاریخ شمسی + ساعت تهران، مثل «1405/10/08 08:42».
+// ورودی می‌تواند همین فرمت تمیز، رشته ISO (2026-12-29T05:12:23.533Z)
+// یا شیء Date باشد. اگر قابل فهم نبود، رشته خالی برمی‌گردد.
+function cleanCreatedAt_(value) {
+  if (!value) return '';
+  var str = String(value).trim();
+  if (/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(str)) return str;
+  var d = (value && typeof value.getTime === 'function') ? value : new Date(str);
+  if (!d || isNaN(d.getTime())) return '';
+  var y, mo, da, hh, mi;
+  if (typeof Utilities !== 'undefined' && Utilities.formatDate) {
+    var p = Utilities.formatDate(d, 'Asia/Tehran', 'yyyy-MM-dd HH:mm')
+      .match(/(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/);
+    if (!p) return '';
+    y = +p[1]; mo = +p[2]; da = +p[3]; hh = +p[4]; mi = +p[5];
+  } else {
+    // تهران فعلاً ساعت تابستانی ندارد: UTC+03:30 ثابت
+    var t = new Date(d.getTime() + (3 * 60 + 30) * 60000);
+    y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; da = t.getUTCDate();
+    hh = t.getUTCHours(); mi = t.getUTCMinutes();
+  }
+  return shamsiFields_(y, mo, da).dateShamsi + ' ' + pad2_(hh) + ':' + pad2_(mi);
 }
 
 // سلول تاریخ ممکن است متن ISO یا شیء Date باشد (شیت خودش تبدیل می‌کند).

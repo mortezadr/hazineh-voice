@@ -135,6 +135,9 @@ const toSheetRow = e => {
     dateISO: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()),
     ...window.HazinehParser.shamsiFields(d), // dateShamsi, monthShamsi, monthNameShamsi
     amount: e.amount, title: e.title, category: window.HazinehParser.normalizeCategory(e.category),
+    // «زمان ثبت» تمیز: تاریخ شمسی + ساعت محلی گوشی، مثل 1405/10/08 08:42
+    createdAtLocal: window.HazinehParser.shamsiFields(d).dateShamsi + " " +
+      pad2(d.getHours()) + ":" + pad2(d.getMinutes()),
     createdAt: d.toISOString()
   };
 };
@@ -170,7 +173,7 @@ async function syncToSheet(manual) {
     saveSyncedIds(synced);
     sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
       (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
-      (data.repaired ? ` تاریخ شمسی ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
+      (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
     return true;
   } catch (err) {
     sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");
