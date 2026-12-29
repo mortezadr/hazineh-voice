@@ -24,6 +24,28 @@ const typeOptions = sel =>
   `<option value="expense" ${sel !== "income" ? "selected" : ""}>💸 هزینه</option>` +
   `<option value="income" ${sel === "income" ? "selected" : ""}>💰 درآمد</option>`;
 
+/* ---------- کارت بانکی (حقوق / فارس کارت) ---------- */
+const CARDS = window.HazinehParser.CARDS;
+const normalizeCard = c => window.HazinehParser.normalizeCard(c);
+const LAST_CARD_KEY = "hazineh-last-card-v1";
+const loadLastCard = () => { try { return normalizeCard(localStorage.getItem(LAST_CARD_KEY)); } catch { return ""; } };
+const saveLastCard = c => { try { localStorage.setItem(LAST_CARD_KEY, normalizeCard(c)); } catch {} };
+// چیپ‌های انتخاب کارت؛ مقدار انتخاب‌شده در dataset.value نگه داشته می‌شود.
+const cardChipsHtml = (sel, cls) =>
+  `<div class="card-chips ${cls || ""}" data-value="${escapeHtml(normalizeCard(sel))}" role="group" aria-label="کارت">` +
+  `<span class="card-chips-label">💳 کارت:</span>` +
+  CARDS.map(c => `<button type="button" class="card-chip${normalizeCard(sel) === c ? " selected" : ""}" data-card="${c}">${c}</button>`).join("") +
+  `<button type="button" class="card-chip${!normalizeCard(sel) ? " selected" : ""}" data-card="">بدون کارت</button></div>`;
+function bindCardChips(box) {
+  if (!box) return;
+  box.querySelectorAll(".card-chip").forEach(b => b.onclick = () => {
+    box.dataset.value = b.dataset.card;
+    box.querySelectorAll(".card-chip").forEach(x => x.classList.toggle("selected", x === b));
+  });
+}
+const cardChipHtml = e => normalizeCard(e && e.card)
+  ? `<span class="e-card">💳 ${escapeHtml(normalizeCard(e.card))}</span>` : "";
+
 /* ---------- storage ---------- */
 const LS_KEY = "hazineh-expenses-v1";
 const loadExpenses = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } };
@@ -35,7 +57,10 @@ const savePending = q => localStorage.setItem(PENDING_KEY, JSON.stringify(window
 const wasSynced = id => loadSyncedIds().has(id);
 
 function addExpense(amount, title, category, type, extra) {
-  expenses.push(Object.assign({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, type: type === "income" ? "income" : "expense", ts: Date.now() }, extra || {}));
+  const entry = Object.assign({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, type: type === "income" ? "income" : "expense", ts: Date.now() }, extra || {});
+  entry.card = normalizeCard(entry.card);
+  if (!entry.card) delete entry.card; else saveLastCard(entry.card);
+  expenses.push(entry);
   saveExpenses(expenses); renderList();
   autoSyncSheet(); // non-blocking; silent if not configured/offline
 }
@@ -71,7 +96,7 @@ function renderList() {
     if (day !== lastDay) { html += `<div class="day-head">${day}</div>`; lastDay = day; }
     const inc = entryType(e) === "income";
     html += `<div class="expense${inc ? " income" : ""}"><span class="e-title">${escapeHtml(e.title)}</span>` +
-      `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
+      `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` + cardChipHtml(e) +
       `<span class="e-amount">${inc ? "+" : ""}${faNum(e.amount)} تومان</span>` +
       `<button class="e-edit" data-edit="${e.id}" title="ویرایش">✎</button>` +
       `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>` +
@@ -112,12 +137,14 @@ function showEditForm(id) {
         <select class="ed-category">${catOptions(window.HazinehParser.normalizeCategory(e.category), entryType(e))}</select>
         <input class="ed-date" type="date" value="${dateVal}" aria-label="تاریخ">
       </div>
+      ${cardChipsHtml(e.card, "ed-card")}
       <div class="preview-actions">
         <button class="btn primary ed-save">ذخیره ویرایش</button>
         <button class="btn ed-cancel">انصراف</button>
       </div>
     </div>`;
   bindAmountInput(slot.querySelector(".ed-amount"));
+  bindCardChips(slot.querySelector(".ed-card"));
   slot.querySelector(".ed-type").onchange = ev => {
     const t = ev.target.value;
     slot.querySelector(".ed-category").innerHTML =
@@ -135,6 +162,8 @@ function showEditForm(id) {
       const nd = new Date(e.ts); nd.setFullYear(y, m - 1, dd); e.ts = nd.getTime();
     }
     e.title = title; e.amount = amount;
+    e.card = normalizeCard(slot.querySelector(".ed-card").dataset.value);
+    if (!e.card) delete e.card; else saveLastCard(e.card);
     e.type = slot.querySelector(".ed-type").value === "income" ? "income" : "expense";
     e.category = slot.querySelector(".ed-category").value;
     savePending(window.HazinehParser.queueAfterEdit(loadPending(), e.id, wasSynced(e.id)));
@@ -173,7 +202,7 @@ function renderReport() {
       <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${CAT_COLORS[c.category] || "#64748b"}"></div></div>
     </div>`).join("");
   const top = r.top.map((e, i) => `<div class="expense"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
-    `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
+    `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` + cardChipHtml(e) +
     `<span class="e-amount">${faNum(e.amount)} تومان</span></div>`).join("");
   box.innerHTML = `
     <div class="report-cards">
@@ -186,6 +215,7 @@ function renderReport() {
       ${r.largest ? `<div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>` : ""}
     </div>
     <p class="report-compare">${compare}</p>
+    ${(r.cardTotals["حقوق"] || r.cardTotals["فارس کارت"]) ? `<p class="report-cards-line">💳 هزینه از کارت حقوق: <strong>${faNum(r.cardTotals["حقوق"])} تومان</strong> · از فارس کارت: <strong>${faNum(r.cardTotals["فارس کارت"])} تومان</strong></p>` : ""}
     ${r.count ? `<h3>هزینه‌ها به تفکیک دسته</h3>${bars}<h3>۵ هزینه بزرگ ماه</h3>${top}` : `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`}`;
 }
 $("r-prev").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, -1); renderReport(); };
@@ -202,18 +232,21 @@ $("m-type").onchange = ev => {
 };
 bindAmountInput($("m-amount"));
 bindAmountInput($("f-amount"));
+$("m-card").innerHTML = cardChipsHtml(loadLastCard(), "m-card-chips");
+bindCardChips($("m-card").querySelector(".card-chips"));
 $("manual-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const title = $("m-title").value.trim(), amount = parseAmount($("m-amount").value);
   if (!title || !amount) return;
-  addExpense(amount, title, $("m-category").value, $("m-type").value);
+  addExpense(amount, title, $("m-category").value, $("m-type").value,
+    { card: $("m-card").querySelector(".card-chips").dataset.value });
   $("m-title").value = ""; $("m-amount").value = "";
 });
 $("export").onclick = () => {
-  const rows = [["تاریخ", "عنوان", "دسته", "نوع", "مبلغ (تومان)"]];
+  const rows = [["تاریخ", "عنوان", "دسته", "نوع", "کارت", "مبلغ (تومان)"]];
   for (const e of [...expenses].sort((a, b) => a.ts - b.ts))
     rows.push([dayFmt.format(e.ts), e.title, window.HazinehParser.normalizeCategory(e.category),
-      entryType(e) === "income" ? "درآمد" : "هزینه", e.amount]);
+      entryType(e) === "income" ? "درآمد" : "هزینه", normalizeCard(e.card), e.amount]);
   const csv = "﻿" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -247,7 +280,7 @@ function renderFixed() {
       : `سررسید: ${due.monthName} (روز مشخص نشده)`;
     return `<div class="fixed-item">
       <div class="expense"><span class="e-title">${escapeHtml(f.title)}</span>` +
-      `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` +
+      `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
       `<span class="e-amount">${faNum(f.amount)} تومان</span>` +
       `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
       `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button></div>
@@ -270,6 +303,8 @@ function renderFixed() {
     $("f-title").value = f.title; $("f-amount").value = faNum(f.amount);
     $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
     $("f-due").value = f.dueDay || "";
+    $("f-card").innerHTML = cardChipsHtml(f.card, "f-card-chips");
+    bindCardChips($("f-card").querySelector(".card-chips"));
     $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
     $("f-cancel").hidden = false;
     $("fixed-card").scrollIntoView({ behavior: "smooth" });
@@ -284,28 +319,37 @@ function payFixed(id) {
   if (paid && !confirm(`«${f.title}» این ماه قبلاً پرداخت شده. دوباره پرداخت ثبت بشه؟`)) return;
   // پرداخت = یک هزینه عادی امروز؛ مثل بقیه با شیت همگام می‌شود.
   addExpense(f.amount, f.title, f.category, "expense",
-    { fixedId: f.id, paidMonth: P.shamsiMonthKey(j.jy, j.jm) });
+    { fixedId: f.id, paidMonth: P.shamsiMonthKey(j.jy, j.jm), card: normalizeCard(f.card) });
 }
 function resetFixedForm() {
   editingFixedId = null;
   $("f-title").value = ""; $("f-amount").value = ""; $("f-due").value = "";
   $("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+  $("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
+  bindCardChips($("f-card").querySelector(".card-chips"));
   $("f-submit").textContent = "افزودن هزینه ثابت";
   $("f-cancel").hidden = true;
 }
 $("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+$("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
+bindCardChips($("f-card").querySelector(".card-chips"));
 $("f-cancel").onclick = resetFixedForm;
 $("fixed-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const title = $("f-title").value.trim(), amount = parseAmount($("f-amount").value);
   if (!title || !amount) return;
   const dueDay = window.HazinehParser.normalizeDueDay($("f-due").value);
+  const card = normalizeCard($("f-card").querySelector(".card-chips").dataset.value);
+  if (card) saveLastCard(card);
   if (editingFixedId) {
     const f = fixedItems.find(x => x.id === editingFixedId);
-    if (f) Object.assign(f, { title, amount, category: $("f-category").value, dueDay });
+    if (f) { Object.assign(f, { title, amount, category: $("f-category").value, dueDay, card });
+      if (!f.card) delete f.card; }
   } else {
-    fixedItems.push({ id: "fx" + Date.now() + Math.random().toString(36).slice(2, 7),
-      title, amount, category: $("f-category").value, dueDay });
+    const item = { id: "fx" + Date.now() + Math.random().toString(36).slice(2, 7),
+      title, amount, category: $("f-category").value, dueDay };
+    if (card) item.card = card;
+    fixedItems.push(item);
   }
   saveFixed(fixedItems); resetFixedForm(); renderFixed(); autoSyncSheet();
 });
@@ -325,7 +369,9 @@ const toSheetRow = e => {
     id: e.id,
     dateISO: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()),
     ...window.HazinehParser.shamsiFields(d), // dateShamsi, monthShamsi, monthNameShamsi
-    amount: e.amount, title: e.title, category: window.HazinehParser.normalizeCategory(e.category),
+    // کارت ستون جدا در شیت ندارد؛ پسوند عنوان می‌شود: «بنزین (کارت حقوق)»
+    amount: e.amount, title: window.HazinehParser.sheetTitle(e.title, e.card),
+    category: window.HazinehParser.normalizeCategory(e.category),
     type: entryType(e) === "income" ? "درآمد" : "هزینه",
     // «زمان ثبت» تمیز: تاریخ شمسی + ساعت محلی گوشی، مثل 1405/10/08 08:42
     createdAtLocal: window.HazinehParser.shamsiFields(d).dateShamsi + " " +
@@ -363,7 +409,8 @@ async function syncToSheet(manual) {
         deletes: plan.deletes,
         // پشتیبان هزینه‌های ثابت؛ اسکریپت در برگهٔ جداگانه نگهشان
         // می‌دارد تا موقع بازیابی از شیت برگردند.
-        fixedExpenses: fixedItems.map(f => ({ id: f.id, title: f.title,
+        fixedExpenses: fixedItems.map(f => ({ id: f.id,
+          title: window.HazinehParser.sheetTitle(f.title, f.card),
           amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
           dueDay: f.dueDay || null }))
       })
@@ -528,6 +575,7 @@ function showPreview(items, transcript) {
         <select class="p-type" aria-label="نوع">${typeOptions(it.type)}</select>
         <select class="p-category">${catOptions(it.category, it.type)}</select>
       </div>
+      ${cardChipsHtml(it.card || loadLastCard(), "p-card")}
       <div class="preview-row p-date-row">
         <span class="p-date-label">📅 تاریخ: <strong>${escapeHtml(it.dateLabel || shamsiLabelOf(todayISO))}</strong></span>
         <input class="p-date" type="date" value="${it.dateISO || todayISO}" aria-label="تاریخ ثبت">
@@ -540,6 +588,7 @@ function showPreview(items, transcript) {
     </div>`).join("");
   box.querySelectorAll(".preview-card").forEach(card => {
     bindAmountInput(card.querySelector(".p-amount"));
+    bindCardChips(card.querySelector(".p-card"));
       card.querySelector(".p-type").onchange = ev => {
       const t = ev.target.value;
       card.querySelector(".p-category").innerHTML =
@@ -556,14 +605,14 @@ function showPreview(items, transcript) {
       const title = card.querySelector(".p-title").value.trim();
       if (!amount || !title) return;
       const dv = card.querySelector(".p-date").value;
-      let extra;
+      let extra = { card: card.querySelector(".p-card").dataset.value };
       if (dv && dv !== todayISO) {
         const [y, m, dd] = dv.split("-").map(Number);
         const now = new Date();
-        extra = { ts: new Date(y, m - 1, dd, now.getHours(), now.getMinutes(), now.getSeconds()).getTime() };
+        extra.ts = new Date(y, m - 1, dd, now.getHours(), now.getMinutes(), now.getSeconds()).getTime();
       }
       addExpense(amount, title, card.querySelector(".p-category").value, card.querySelector(".p-type").value, extra);
-      card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان${dv ? " — 📅 " + escapeHtml(shamsiLabelOf(dv)) : ""}</div>`;
+      card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان${normalizeCard(extra.card) ? " — 💳 " + escapeHtml(normalizeCard(extra.card)) : ""}${dv ? " — 📅 " + escapeHtml(shamsiLabelOf(dv)) : ""}</div>`;
     };
     card.querySelector(".p-skip").onclick = () => card.remove();
   });

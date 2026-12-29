@@ -14,7 +14,7 @@
   var STOP = { "هزینه":1,"برای":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
     "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1,
     "درآمد":1,"داشتم":1,"واریز":1,"واریزی":1,"حسابم":1,
-    "تاریخ":1,"تاریخش":1,"رو":1,"ثبت":1,"کن":1,"ماه":1 };
+    "تاریخ":1,"تاریخش":1,"رو":1,"ثبت":1,"کن":1,"ماه":1,"به":1 };
   // Detailed category set (Money Manager / Wallet / Spendee style).
   // Order in CAT_KEYS matters: specific categories before generic ones.
   var CATEGORY_META = [
@@ -193,14 +193,71 @@
     return matchKeys(title, CAT_KEYS) || "سایر";
   }
 
+  /* ---------- کارت بانکی (حقوق / فارس کارت) ---------- */
+  var CARDS = ["حقوق", "فارس کارت"];
+  function normalizeCard(c) {
+    c = String(c || "").replace(/‌/g, " ").trim();
+    if (c === "فارسکارت" || c === "کارت فارس") c = "فارس کارت";
+    if (c === "کارت حقوق") c = "حقوق";
+    return CARDS.indexOf(c) !== -1 ? c : "";
+  }
+  // عبارت کارت در جمله: «از کارت حقوق»، «با فارس کارت»، «کارت فارس»…
+  // «از حقوق» فقط در بافت هزینه‌ای کارت حساب می‌شود تا «حقوق گرفتم»
+  // (درآمد) اشتباهی کارت نگیرد.
+  function extractCards(tokens) {
+    var out = [];
+    var expenseCtx = tokens.some(function (t) {
+      return ["خرج", "خریدم", "خریدیم", "زدم", "دادم", "پرداخت", "هزینه", "برداشتم", "کم"].indexOf(t) !== -1;
+    });
+    var incomeCtx = tokens.some(function (t) {
+      return ["گرفتم", "واریز", "واریزی", "درآمد", "دریافتی"].indexOf(t) !== -1;
+    });
+    for (var i = 0; i < tokens.length;) {
+      var t = tokens[i], t1 = tokens[i + 1], t2 = tokens[i + 2];
+      var prep = (t === "از" || t === "با") ? 1 : 0;
+      var a = tokens[i + prep], b = tokens[i + prep + 1];
+      // «از کارت فارس کارت»: طولانی‌ترین شکل اول
+      if (a === "کارت" && b === "فارس" && tokens[i + prep + 2] === "کارت") {
+        out.push({ card: "فارس کارت", start: i, end: i + prep + 3 }); i += prep + 3; continue;
+      }
+      if (a === "کارت" && b === "حقوق") {
+        out.push({ card: "حقوق", start: i, end: i + prep + 2 }); i += prep + 2; continue;
+      }
+      if ((a === "فارس" && b === "کارت") || (a === "کارت" && b === "فارس") || a === "فارسکارت") {
+        var len = a === "فارسکارت" ? 1 : 2;
+        out.push({ card: "فارس کارت", start: i, end: i + prep + len }); i += prep + len; continue;
+      }
+      if (t === "از" && t1 === "حقوق" && expenseCtx && !incomeCtx) {
+        out.push({ card: "حقوق", start: i, end: i + 2 }); i += 2; continue;
+      }
+      i++;
+    }
+    return out;
+  }
+  // شیت ستون جدا برای کارت ندارد (جدول تایپ‌شده ۹ستونه)؛ کارت به‌صورت
+  // پسوند عنوان فرستاده می‌شود: «بنزین (کارت حقوق)».
+  function sheetTitle(title, card) {
+    var clean = parseSheetTitle(title).title;
+    var c = normalizeCard(card);
+    return c ? clean + " (کارت " + c + ")" : clean;
+  }
+  function parseSheetTitle(title) {
+    var t = String(title || "").trim();
+    var m = t.match(/^(.*?)\s*\(کارت (حقوق|فارس کارت)\)\s*$/);
+    if (!m) return { title: t, card: "" };
+    return { title: m[1].trim(), card: m[2] };
+  }
+
   function parseExpenses(text, now) {
     var allTokens = tokenize(text);
     var nowDate = now instanceof Date && isFinite(now) ? now : new Date();
     // عبارت‌های تاریخ («سوم دی‌ماه هزار و چهارصد و پنج»، «دیروز») اول
     // جدا می‌شوند تا نه مبلغ حساب شوند نه عنوان.
     var dates = extractSpokenDates(allTokens, nowDate);
+    var cards = extractCards(allTokens);
     var removed = {};
     dates.forEach(function (d) { for (var k = d.start; k < d.end; k++) removed[k] = true; });
+    cards.forEach(function (d) { for (var k = d.start; k < d.end; k++) removed[k] = true; });
     var tokens = [], origIndex = [];
     allTokens.forEach(function (t, idx) {
       if (!removed[idx]) { tokens.push(t); origIndex.push(idx); }
@@ -261,6 +318,16 @@
         item.dateLabel = best.dateLabel;
         item.ts = best.ts;
         if (best.invalid) item.dateInvalid = true;
+      }
+      // نزدیک‌ترین عبارت کارت به این مبلغ؛ یک کارت برای همهٔ مبالغ جمله.
+      if (cards.length) {
+        var amtCenter = (origIndex[amt.start] + origIndex[amt.end - 1]) / 2;
+        var bestCard = null, bestCardDist = Infinity;
+        cards.forEach(function (d) {
+          var dist = Math.abs((d.start + d.end - 1) / 2 - amtCenter);
+          if (dist < bestCardDist) { bestCardDist = dist; bestCard = d; }
+        });
+        item.card = bestCard.card;
       }
       results.push(item);
       preTitle = nextPre;
@@ -366,6 +433,12 @@
     var categories = Object.keys(byCat).map(function (c) {
       return { category: c, total: byCat[c], percent: total ? byCat[c] * 100 / total : 0 };
     }).sort(function (a, b) { return b.total - a.total; });
+    var cardTotals = {};
+    CARDS.forEach(function (c) { cardTotals[c] = 0; });
+    inMonth.forEach(function (e) {
+      var c = normalizeCard(e.card);
+      if (c) cardTotals[c] += e.amount;
+    });
     var sorted = inMonth.slice().sort(function (a, b) { return b.amount - a.amount; });
     var daysInMonth = shamsiMonthDays(jy, jm);
     var elapsedDays = daysInMonth;
@@ -376,7 +449,7 @@
     var diff = total - prevTotal;
     return {
       jy: jy, jm: jm, monthName: SHAMSI_MONTHS[jm - 1] + " " + faDigits(jy),
-      total: total, count: inMonth.length, categories: categories,
+      total: total, count: inMonth.length, categories: categories, cardTotals: cardTotals,
       incomeTotal: incomeTotal, incomeCount: incomeCount,
       balance: incomeTotal - total,
       savingsRate: incomeTotal ? (incomeTotal - total) * 100 / incomeTotal : null,
@@ -624,9 +697,14 @@
     var ts = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
     if (!isFinite(ts)) return null;
     var type = r.type === "income" ? "income" : "expense";
-    return { id: String(r.id), amount: amount, title: String(r.title).trim(),
+    // کارت در شیت پسوند عنوان است: «بنزین (کارت حقوق)»
+    var parsed = parseSheetTitle(r.title);
+    var entry = { id: String(r.id), amount: amount, title: parsed.title,
       category: normalizeCategory(r.category) || (type === "income" ? "سایر درآمد" : "سایر"),
       type: type, ts: ts };
+    var card = normalizeCard(r.card) || parsed.card;
+    if (card) entry.card = card;
+    return entry;
   }
   // ادغام بازیابی: موردهای گمشده از شیت اضافه می‌شوند؛ موردی که
   // روی گوشی هست دست نمی‌خورد (نسخهٔ گوشی برنده است) و مورد
@@ -657,9 +735,13 @@
       if (!r || r.id == null || !String(r.title || "").trim() || !amount ||
           byId[String(r.id)]) { skipped++; return; }
       byId[String(r.id)] = true;
-      out.push({ id: String(r.id), title: String(r.title).trim(), amount: amount,
+      var parsedF = parseSheetTitle(r.title);
+      var item = { id: String(r.id), title: parsedF.title, amount: amount,
         category: normalizeCategory(r.category) || "سایر",
-        dueDay: normalizeDueDay(r.dueDay) });
+        dueDay: normalizeDueDay(r.dueDay) };
+      var cardF = normalizeCard(r.card) || parsedF.card;
+      if (cardF) item.card = cardF;
+      out.push(item);
       added++;
     });
     return { items: out, added: added, skipped: skipped };
@@ -686,7 +768,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  var api = { formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, normalizeCard: normalizeCard, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
