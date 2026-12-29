@@ -59,6 +59,20 @@ const displayCard = c => P_.cleanCardName(c);
 const LAST_CARD_KEY = "hazineh-last-card-v1";
 const loadLastCard = () => { try { return normalizeCard(localStorage.getItem(LAST_CARD_KEY)); } catch { return ""; } };
 const saveLastCard = c => { try { localStorage.setItem(LAST_CARD_KEY, normalizeCard(c)); } catch {} };
+// کارت پیش‌فرض صریح (تنظیمات ← مدیریت کارت‌ها): نبودن کلید یعنی تعیین
+// نشده و آخرین کارت استفاده می‌شود؛ مقدار خالی یعنی «بدون کارت».
+const DEFAULT_CARD_KEY = "hazineh-default-card-v1";
+const loadDefaultCard = () => { try {
+  const v = localStorage.getItem(DEFAULT_CARD_KEY);
+  return v === null ? null : P_.normalizeDefaultCard(v, cardsList);
+} catch { return null; } };
+const saveDefaultCard = c => { try {
+  const v = P_.normalizeDefaultCard(c, cardsList);
+  if (v === null) localStorage.removeItem(DEFAULT_CARD_KEY);
+  else localStorage.setItem(DEFAULT_CARD_KEY, v);
+} catch {} };
+// کارت ازپیش‌انتخاب‌شده فرم‌ها؛ کارت گفته‌شده با صدا همیشه برنده است.
+const preselectCard = () => P_.preselectCard(loadDefaultCard(), loadLastCard(), cardsList);
 // چیپ‌های انتخاب کارت؛ مقدار انتخاب‌شده در dataset.value نگه داشته می‌شود.
 const cardChipsHtml = (sel, cls) =>
   `<div class="card-chips ${cls || ""}" data-value="${escapeHtml(normalizeCard(sel))}" role="group" aria-label="کارت">` +
@@ -267,7 +281,7 @@ $("m-type").onchange = ev => {
 };
 bindAmountInput($("m-amount"));
 bindAmountInput($("f-amount"));
-$("m-card").innerHTML = cardChipsHtml(loadLastCard(), "m-card-chips");
+$("m-card").innerHTML = cardChipsHtml(preselectCard(), "m-card-chips");
 bindCardChips($("m-card").querySelector(".card-chips"));
 $("manual-form").addEventListener("submit", ev => {
   ev.preventDefault();
@@ -376,13 +390,13 @@ function resetFixedForm() {
   editingFixedId = null;
   $("f-title").value = ""; $("f-amount").value = ""; $("f-due").value = "";
   $("f-category").innerHTML = catOptions(CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0], "expense");
-  $("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
+  $("f-card").innerHTML = cardChipsHtml(preselectCard(), "f-card-chips");
   bindCardChips($("f-card").querySelector(".card-chips"));
   $("f-submit").textContent = "افزودن هزینه ثابت";
   $("f-cancel").hidden = true;
 }
 $("f-category").innerHTML = catOptions(CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0], "expense");
-$("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
+$("f-card").innerHTML = cardChipsHtml(preselectCard(), "f-card-chips");
 bindCardChips($("f-card").querySelector(".card-chips"));
 $("f-cancel").onclick = resetFixedForm;
 $("fixed-form").addEventListener("submit", ev => {
@@ -418,19 +432,40 @@ function ensureCardsFromData() {
 function refreshCardSelectors() {
   const m = $("m-card"), f = $("f-card");
   if (m) { const cur = m.querySelector(".card-chips");
-    m.innerHTML = cardChipsHtml(cur ? cur.dataset.value : loadLastCard(), "m-card-chips");
+    m.innerHTML = cardChipsHtml(cur ? cur.dataset.value : preselectCard(), "m-card-chips");
     bindCardChips(m.querySelector(".card-chips")); }
   if (f && !editingFixedId) { const cur = f.querySelector(".card-chips");
-    f.innerHTML = cardChipsHtml(cur ? cur.dataset.value : loadLastCard(), "f-card-chips");
+    f.innerHTML = cardChipsHtml(cur ? cur.dataset.value : preselectCard(), "f-card-chips");
     bindCardChips(f.querySelector(".card-chips")); }
 }
 function renderCardsSettings() {
   const box = $("cards-list"); if (!box) return;
-  box.innerHTML = cardsList.length ? cardsList.map(c => `
+  const def = loadDefaultCard();
+  const starBtn = (value, label) => {
+    const on = def !== null && def === value;
+    return `<button type="button" class="card-default-btn${on ? " on" : ""}" data-cdefault="${escapeHtml(value)}" aria-pressed="${on}" title="تعیین به‌عنوان کارت پیش‌فرض">${on ? "⭐ پیش‌فرض" : "☆ پیش‌فرض"}</button>`;
+  };
+  box.innerHTML = (cardsList.length ? cardsList.map(c => `
     <div class="expense"><span class="e-title">💳 ${escapeHtml(c)}</span>
+    ${starBtn(c, c)}
     <button class="e-edit" data-cedit="${escapeHtml(c)}" title="تغییر نام کارت">✎</button>
     <button class="e-del" data-cdel="${escapeHtml(c)}" title="حذف کارت">🗑️</button></div>`).join("")
-    : `<p class="empty">کارتی نداری؛ پایین یکی اضافه کن.</p>`;
+    : `<p class="empty">کارتی نداری؛ پایین یکی اضافه کن.</p>`) +
+    `<div class="expense"><span class="e-title">🚫 بدون کارت</span>${starBtn("", "")}</div>`;
+  box.querySelectorAll("[data-cdefault]").forEach(b => b.onclick = () => {
+    saveDefaultCard(b.dataset.cdefault);
+    backupDirty = true;
+    renderCardsSettings(); refreshCardSelectors();
+    // فرم‌های دستی/ثابت هم فوراً پیش‌فرض جدید را نشان بدهند.
+    const m = $("m-card");
+    if (m) { m.innerHTML = cardChipsHtml(preselectCard(), "m-card-chips");
+      bindCardChips(m.querySelector(".card-chips")); }
+    if (!editingFixedId) resetFixedForm();
+    cardsStatus(b.dataset.cdefault
+      ? `⭐ کارت «${b.dataset.cdefault}» پیش‌فرض شد؛ موقع ثبت هزینه خودکار انتخاب می‌شه.`
+      : "⭐ «بدون کارت» پیش‌فرض شد؛ موقع ثبت هزینه کارتی انتخاب نمی‌شه.");
+    autoSyncSheet();
+  });
   box.querySelectorAll("[data-cedit]").forEach(b => b.onclick = () => {
     editingCardName = b.dataset.cedit;
     $("card-name").value = editingCardName;
@@ -468,6 +503,11 @@ function changeCard(oldName, newName) {
   if (loadLastCard() === "" && newName) saveLastCard(newName);
   try { if (P.cleanCardName(localStorage.getItem(LAST_CARD_KEY)) === P.cleanCardName(oldName))
     localStorage.setItem(LAST_CARD_KEY, newName || ""); } catch {}
+  // کارت پیش‌فرض هم با تغییر نام/حذف به‌روز می‌شود.
+  try { const rawDef = localStorage.getItem(DEFAULT_CARD_KEY);
+    if (rawDef !== null)
+      localStorage.setItem(DEFAULT_CARD_KEY, P.applyDefaultCardChange(rawDef, oldName, newName));
+  } catch {}
   backupDirty = true;
   resetCardForm(); renderCardsSettings(); refreshCardSelectors(); renderList();
   cardsStatus(newName ? `✅ نام کارت شد «${newName}» و روی همهٔ موردها اعمال شد.`
@@ -665,6 +705,7 @@ async function syncToSheet(manual) {
         // پشتیبان هزینه‌های ثابت؛ اسکریپت در برگهٔ جداگانه نگهشان
         // می‌دارد تا موقع بازیابی از شیت برگردند.
         cards: cardsList.slice(),
+        defaultCard: loadDefaultCard(),
         categories: { expense: categoriesList.expense, income: categoriesList.income },
         fixedExpenses: fixedItems.map(f => ({ id: f.id,
           title: window.HazinehParser.sheetTitle(f.title, f.card),
@@ -758,6 +799,9 @@ async function restoreFromSheet() {
       if (!cardsList.includes(c) && cardsList.length < P.MAX_CARDS) cardsList.push(c);
     });
     ensureCardsFromData();
+    // کارت پیش‌فرض پشتیبان (اسکریپت ۲۲)؛ null یعنی در شیت تعیین نشده.
+    if ("defaultCard" in data && data.defaultCard !== undefined)
+      saveDefaultCard(data.defaultCard);
     saveCards(); renderCardsSettings(); refreshCardSelectors();
     // دسته‌ها: پشتیبان شیت (اسکریپت ۲۱) مبناست؛ دستهٔ ناشناختهٔ
     // موردهای بازیابی‌شده هم خودکار به فهرست اضافه می‌شود.
@@ -806,12 +850,12 @@ async function restoreFromSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 21)
+        if (data.version >= 22)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۲۱) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۲۲) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -851,7 +895,7 @@ function showPreview(items, transcript) {
         <select class="p-type" aria-label="نوع">${typeOptions(it.type)}</select>
         <select class="p-category">${catOptions(it.category, it.type)}</select>
       </div>
-      ${cardChipsHtml(it.card || loadLastCard(), "p-card")}
+      ${cardChipsHtml(it.card || preselectCard(), "p-card")}
       <div class="preview-row p-date-row">
         <span class="p-date-label">📅 تاریخ: <strong>${escapeHtml(it.dateLabel || shamsiLabelOf(todayISO))}</strong></span>
         <input class="p-date" type="date" value="${it.dateISO || todayISO}" aria-label="تاریخ ثبت">

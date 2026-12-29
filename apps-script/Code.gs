@@ -34,8 +34,9 @@
 // از شیت» در برنامه همهٔ ردیف‌های «هزینه‌ها» را برمی‌گرداند.
 // هزینه‌های ثابت ماهانه هم با هر همگام‌سازی در برگهٔ جداگانهٔ
 // «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند.
-// نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) هم در
-// برگهٔ «کارت‌ها» پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
+// نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) و کارت
+// پیش‌فرض او (با ⭐ در ستون «پیش‌فرض») هم در برگهٔ «کارت‌ها»
+// پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
 // عنوان است، مثل «بنزین (کارت ملت)». دسته‌بندی‌های سفارشی
 // (هزینه و درآمد) هم در برگهٔ «دسته‌بندی‌ها» پشتیبان گرفته می‌شوند.
 //
@@ -43,7 +44,7 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 21;
+var SCRIPT_VERSION = 22;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -52,7 +53,7 @@ var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', '
 var FIXED_SHEET_NAME = 'هزینه‌های ثابت';
 var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید'];
 var CARDS_SHEET_NAME = 'کارت‌ها';
-var CARDS_HEADERS = ['نام کارت'];
+var CARDS_HEADERS = ['نام کارت', 'پیش‌فرض'];
 var CATEGORIES_SHEET_NAME = 'دسته‌بندی‌ها';
 var CATEGORIES_HEADERS = ['نوع', 'نام دسته', 'آیکون', 'رنگ'];
 var INCOME_CATS_ = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
@@ -239,7 +240,7 @@ function doPost(e) {
       // پشتیبان نام کارت‌ها؛ best-effort مثل هزینه‌های ثابت.
       var cardsBackedUp = null;
       if (Array.isArray(body.cards)) {
-        try { cardsBackedUp = backupCards_(body.cards); }
+        try { cardsBackedUp = backupCards_(body.cards, body.defaultCard); }
         catch (e) { cardsBackedUp = null; }
       }
       // پشتیبان دسته‌بندی‌های سفارشی؛ best-effort مثل کارت‌ها.
@@ -300,12 +301,15 @@ function restoreData_(sheet, layout) {
   }
   var fixed = [];
   try { fixed = readFixed_(); } catch (e) { fixed = []; }
-  var cards = null;
-  try { cards = readCards_(); } catch (e) { cards = null; }
+  var cards = null, defaultCard = null;
+  try { var cardData = readCards_();
+    if (cardData) { cards = cardData.cards; defaultCard = cardData.defaultCard; }
+  } catch (e) { cards = null; defaultCard = null; }
   var categories = null;
   try { categories = readCategories_(); } catch (e) { categories = null; }
   return { ok: true, version: SCRIPT_VERSION, action: 'restore',
            entries: entries, fixedExpenses: fixed, cards: cards,
+           defaultCard: defaultCard,
            categories: categories,
            total: entries.length };
 }
@@ -380,25 +384,34 @@ function cleanCardName_(c) {
   if (!c || c === 'بدون کارت' || c.length > 30 || /[()：:]/.test(c)) return '';
   return c;
 }
-function backupCards_(list) {
+function backupCards_(list, defaultCard) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(CARDS_SHEET_NAME);
   if (!sheet) sheet = ss.insertSheet(CARDS_SHEET_NAME);
+  // کارت پیش‌فرض: null یعنی تعیین نشده، "" یعنی «بدون کارت»،
+  // نام کارت یعنی همان کارت (با ⭐ در ستون دوم مشخص می‌شود).
+  var def = (defaultCard == null) ? null : cleanCardName_(defaultCard);
   var rows = [CARDS_HEADERS.slice()], seen = {};
   (list || []).forEach(function (c) {
     var n = cleanCardName_(c);
-    if (n && !seen[n] && rows.length <= 10) { seen[n] = true; rows.push([n]); }
+    if (n && !seen[n] && rows.length <= 10) {
+      seen[n] = true;
+      rows.push([n, (def !== null && def === n) ? '⭐' : '']);
+    }
   });
+  // «بدون کارت» پیش‌فرض با ردیف خودش مشخص می‌شود تا موقع بازیابی
+  // با «تعیین نشده» اشتباه نشود؛ جزو فهرست کارت‌ها حساب نمی‌شود.
+  if (def === '') rows.push(['بدون کارت', '⭐']);
   var oldLast = sheet.getLastRow();
-  sheet.getRange(1, 1, rows.length, 1).setValues(rows);
+  sheet.getRange(1, 1, rows.length, 2).setValues(rows);
   if (oldLast > rows.length) {
     var blank = [];
-    for (var i = rows.length; i < oldLast; i++) blank.push(['']);
-    sheet.getRange(rows.length + 1, 1, blank.length, 1).setValues(blank);
+    for (var i = rows.length; i < oldLast; i++) blank.push(['', '']);
+    sheet.getRange(rows.length + 1, 1, blank.length, 2).setValues(blank);
   }
-  try { sheet.getRange(1, 1, 1, 1).setFontWeight('bold'); } catch (e) {}
+  try { sheet.getRange(1, 1, 1, 2).setFontWeight('bold'); } catch (e) {}
   try { sheet.setFrozenRows(1); } catch (e) {}
-  return rows.length - 1;
+  return rows.length - 1 - (def === '' ? 1 : 0);
 }
 // null یعنی برگهٔ کارت‌ها هنوز ساخته نشده (اسکریپت تازه نصب شده)؛
 // آرایهٔ خالی یعنی کاربر همهٔ کارت‌ها را حذف کرده است.
@@ -406,14 +419,20 @@ function readCards_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(CARDS_SHEET_NAME);
   if (!sheet) return null;
-  if (sheet.getLastRow() < 2) return [];
-  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
-  var out = [], seen = {};
+  if (sheet.getLastRow() < 2) return { cards: [], defaultCard: null };
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  var out = [], seen = {}, defaultCard = null;
   data.forEach(function (row) {
-    var n = cleanCardName_(row[0]);
+    var raw = String(row[0] == null ? '' : row[0]).trim();
+    var isDefault = String(row[1] == null ? '' : row[1]).indexOf('⭐') !== -1;
+    if (raw === 'بدون کارت') { if (isDefault) defaultCard = ''; return; }
+    var n = cleanCardName_(raw);
     if (n && !seen[n]) { seen[n] = true; out.push(n); }
+    if (n && isDefault) defaultCard = n;
   });
-  return out;
+  // پیش‌فرضی که دیگر در فهرست نیست، تعیین‌نشده حساب می‌شود.
+  if (defaultCard && out.indexOf(defaultCard) === -1) defaultCard = null;
+  return { cards: out, defaultCard: defaultCard };
 }
 
 // دسته‌بندی‌های سفارشی در برگهٔ سادهٔ «دسته‌بندی‌ها» نگه داشته

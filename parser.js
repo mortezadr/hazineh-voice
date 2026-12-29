@@ -360,6 +360,27 @@
     var cards = normalizeCards(list), n = cleanCardName(name);
     return { cards: cards.filter(function (c) { return c !== n; }), error: "" };
   }
+  // کارت پیش‌فرض صریح کاربر: null یعنی هنوز تعیین نشده (رفتار قدیمیِ
+  // آخرین کارت)، "" یعنی «بدون کارت» پیش‌فرض است، و نام کارت یعنی همان.
+  function normalizeDefaultCard(value, cards) {
+    if (value == null) return null;
+    if (value === "" || value === "بدون کارت") return "";
+    var n = normalizeCard(value, cards);
+    return n || null; // کارت ناموجود/حذف‌شده -> تعیین‌نشده
+  }
+  // کارت ازپیش‌انتخاب‌شده در فرم‌ها: پیش‌فرض صریح بر آخرین کارت می‌چربد.
+  function preselectCard(defaultValue, lastCard, cards) {
+    var d = normalizeDefaultCard(defaultValue, cards);
+    if (d !== null) return d;
+    return normalizeCard(lastCard, cards);
+  }
+  // تغییر نام/حذف کارت پیش‌فرض: rename -> نام جدید، delete -> «بدون کارت».
+  function applyDefaultCardChange(defaultValue, oldName, newName) {
+    if (defaultValue == null) return null;
+    var d = cleanCardName(defaultValue), o = cleanCardName(oldName);
+    if (!d || d !== o) return d;
+    return cleanCardName(newName);
+  }
   // تغییر نام/حذف کارت روی موردها اعمال می‌شود (خالص؛ ورودی دست نمی‌خورد):
   // rename: کارت قدیمی -> جدید؛ delete (newName خالی): بدون کارت.
   // شناسهٔ موردهای عوض‌شده برگردانده می‌شود تا برای شیت صف شوند.
@@ -977,7 +998,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, normalizeDefaultCard: normalizeDefaultCard, preselectCard: preselectCard, applyDefaultCardChange: applyDefaultCardChange, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
