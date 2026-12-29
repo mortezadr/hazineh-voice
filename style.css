@@ -308,11 +308,11 @@ footer a{color:var(--teal-700)}
 .top5 summary::-webkit-details-marker{display:none}
 .top5-arrow{font-size:13px;color:var(--teal-700)}
 
-/* اسکرول داخلی کارت‌های صفحه اصلی: حداکثر حدود ۱۰ ردیف، بقیه داخل کارت اسکرول می‌شود */
+/* اسکرول داخلی کارت‌های صفحه اصلی: حداکثر حدود ۵ ردیف، بقیه داخل کارت اسکرول می‌شود */
 .list-scroll{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;
   scrollbar-width:thin;scrollbar-color:var(--teal-700) #eef7f4;padding-inline-end:4px}
 .list-scroll::-webkit-scrollbar{width:6px}
 .list-scroll::-webkit-scrollbar-track{background:#eef7f4;border-radius:999px}
 .list-scroll::-webkit-scrollbar-thumb{background:var(--teal-700);border-radius:999px}
-.entries-scroll{max-height:560px}
-.fixed-scroll{max-height:640px}
+.entries-scroll{max-height:280px}
+.fixed-scroll{max-height:320px}
