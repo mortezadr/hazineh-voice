@@ -256,8 +256,17 @@ footer a{color:var(--teal-700)}
   box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(37,99,235,.06)}
 .settings-panel-script .settings-sub{color:#1e3a8a}
 .settings-panel-script .settings-sub-icon{background:#dbeafe;border:1px solid #bfdbfe}
-#script-view{margin-top:10px}
-#script-view summary{cursor:pointer;font-size:14px;font-weight:700;color:#1d4ed8;padding:4px 0}
+#script-view,#script-guide{margin-top:10px}
+#script-view summary,#script-guide summary{cursor:pointer;font-size:14.5px;font-weight:800;color:#1d4ed8;padding:6px 0}
+.guide-body{background:rgba(255,255,255,.75);border:1px solid #bfdbfe;border-radius:12px;
+  padding:12px 14px 6px;margin-top:6px;font-size:14px;line-height:2;color:#1e293b}
+.guide-body h4{margin:14px 0 4px;font-size:15px;font-weight:800;color:#1e3a8a}
+.guide-body h4:first-of-type{margin-top:6px}
+.guide-body ol,.guide-body ul{margin:0;padding-inline-start:22px}
+.guide-body li{margin-bottom:4px}
+.guide-body .hint{margin:0 0 8px}
+.guide-body a{color:#1d4ed8;font-weight:700}
+.guide-body bdi{font-weight:700;color:#1e3a8a}
 #script-code-pre{direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;
   font-size:11px;line-height:1.55;background:rgba(255,255,255,.9);border:1px solid #bfdbfe;
   border-radius:12px;padding:10px;max-height:320px;overflow:auto;white-space:pre;

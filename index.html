@@ -155,6 +155,51 @@
       <div class="preview-actions">
         <button type="button" id="script-copy" class="btn primary">📋 کپی کد</button>
       </div>
+      <details id="script-guide">
+        <summary>📖 آموزش اتصال به گوگل شیت</summary>
+        <div class="guide-body">
+          <p class="hint">با این کار هزینه‌ها و درآمدهای توی برنامه به گوگل‌شیت خودت فرستاده و اونجا پشتیبان گرفته می‌شن. فقط یک بار لازمه انجامش بدی؛ حدود پنج دقیقه طول می‌کشه. این مراحل رو بهتره با کامپیوتر انجام بدی.</p>
+
+          <h4>۱) ساخت گوگل‌شیت</h4>
+          <ol>
+            <li>با حساب گوگل خودت وارد <a href="https://sheets.google.com" target="_blank" rel="noopener"><bdi dir="ltr">sheets.google.com</bdi></a> شو (یا توی گوگل‌درایو روی <bdi dir="ltr">New ← Google Sheets</bdi> بزن).</li>
+            <li>یک شیت خالی جدید بساز و اسمش رو هر چی دوست داری بذار، مثلاً «هزینه‌یار». اسم فایل بعداً هم قابل تغییره.</li>
+          </ol>
+
+          <h4>۲) چسباندن کد اسکریپت</h4>
+          <ol>
+            <li>توی همون شیت از منوی بالا برو به <bdi dir="ltr">Extensions ← Apps Script</bdi> تا صفحه کد باز بشه.</li>
+            <li>کد پیش‌فرضی که اونجا هست رو کامل پاک کن.</li>
+            <li>برگرد به همین برنامه و دکمه «📋 کپی کد» بالا رو بزن، بعد کد رو توی صفحه Apps Script بچسبون.</li>
+            <li>اول کد، جلوی <bdi dir="ltr">TOKEN</bdi> یک رمز دلخواه برای خودت بنویس (مثلاً چند حرف و عدد) و همون رمز رو یادت نگه دار؛ در مرحله آخر توی برنامه هم واردش می‌کنی. این رمز رو به کسی نده.</li>
+            <li>با <bdi dir="ltr">Ctrl+S</bdi> ذخیره کن.</li>
+          </ol>
+
+          <h4>۳) انتشار اسکریپت (Deploy)</h4>
+          <ol>
+            <li>بالای صفحه Apps Script روی <bdi dir="ltr">Deploy ← New deployment</bdi> بزن.</li>
+            <li>روی چرخ‌دنده ⚙️ کنار «Select type» بزن و <bdi dir="ltr">Web app</bdi> رو انتخاب کن.</li>
+            <li>گزینه <bdi dir="ltr">Execute as</bdi> رو روی <bdi dir="ltr">Me</bdi> و <bdi dir="ltr">Who has access</bdi> رو روی <bdi dir="ltr">Anyone</bdi> بذار و روی <bdi dir="ltr">Deploy</bdi> بزن.</li>
+            <li>اگه اجازه دسترسی خواست، حساب گوگل خودت رو انتخاب کن و اجازه بده. اگه هشدار «Google hasn't verified this app» اومد، روی <bdi dir="ltr">Advanced</bdi> و بعد <bdi dir="ltr">Go to … (unsafe)</bdi> بزن؛ این اسکریپت خودته و امنه.</li>
+            <li>در پایان یک آدرس می‌گیری که به <bdi dir="ltr">/exec</bdi> ختم می‌شه؛ اون رو کپی کن.</li>
+          </ol>
+
+          <h4>۴) اتصال در برنامه</h4>
+          <ol>
+            <li>برگرد به «هزینه‌یار» و برو به بخش «🔗 اتصال به گوگل شیت».</li>
+            <li>آدرس <bdi dir="ltr">/exec</bdi> رو بچسبون و همون رمزی رو که برای <bdi dir="ltr">TOKEN</bdi> گذاشته بودی وارد کن.</li>
+            <li>«ذخیره اتصال» و بعد «تست اتصال» رو بزن؛ باید نسخه اسکریپت رو نشون بده.</li>
+            <li>در آخر «همگام‌سازی با شیت» رو بزن. تموم شد! 🎉 از این به بعد هر هزینه‌ای ثبت کنی خودکار به شیتت فرستاده می‌شه.</li>
+          </ol>
+
+          <h4>نکته‌ها</h4>
+          <ul>
+            <li>برگه‌های «هزینه‌ها»، «هزینه‌های ثابت»، «کارت‌ها» و «دسته‌بندی‌ها» خودکار توی شیت ساخته می‌شن؛ اسم این برگه‌ها رو عوض نکن، چون برنامه با همین اسم پیداشون می‌کنه.</li>
+            <li>برای به‌روزرسانی اسکریپت در آینده: کد جدید رو از همین‌جا کپی و جای کد قبلی بچسبون (رمزت رو نگه دار)، بعد دوباره <bdi dir="ltr">Deploy ← New deployment</bdi> بزن و آدرس <bdi dir="ltr">/exec</bdi> جدید رو توی برنامه جای آدرس قبلی بذار.</li>
+            <li>آدرس و رمز رو خصوصی نگه دار؛ هر کسی این دو تا رو داشته باشه می‌تونه به شیتت هزینه اضافه یا ازش حذف کنه.</li>
+          </ul>
+        </div>
+      </details>
       <details id="script-view">
         <summary>مشاهده کد</summary>
         <pre id="script-code-pre" dir="ltr"></pre>
@@ -166,7 +211,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۴۱</p>
+    نسخه ۴۲</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>
