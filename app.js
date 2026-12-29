@@ -126,7 +126,7 @@ function renderList() {
     const inc = entryType(e) === "income";
     html += `<div class="expense${inc ? " income" : ""}"><span class="e-title">${escapeHtml(e.title)}</span>` +
       `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
-      `<span class="e-amount">${inc ? "+" : ""}${faNum(e.amount)} تومان</span>` +
+      `<span class="e-amount">${inc ? "+" : ""}${faNum(e.amount)} <span class="e-unit">تومان</span></span>` +
       `<button class="e-edit" data-edit="${e.id}" title="ویرایش">✎</button>` +
       `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>` +
       `<div class="edit-slot" id="edit-${e.id}"></div>`;
