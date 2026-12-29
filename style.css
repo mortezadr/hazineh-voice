@@ -273,13 +273,3 @@ footer a{color:var(--teal-700)}
   -webkit-overflow-scrolling:touch}
 #script-status{margin-top:6px}
 
-/* ---------- بنر به‌روزرسانی اسکریپت شیت ---------- */
-.script-update-banner{background:linear-gradient(180deg,#fffbeb,#fffdf5);
-  border:1.5px solid #f59e0b;box-shadow:0 6px 18px rgba(245,158,11,.16)}
-.script-update-banner h2{color:#92400e}
-.script-update-banner .hint{color:#78350f}
-.script-version-status{margin:10px 0;padding:10px 12px;border-radius:12px;
-  font-size:13.5px;font-weight:700;line-height:1.9;border:1px solid}
-.script-version-status.current{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
-.script-version-status.update{background:#fffbeb;border-color:#f59e0b;color:#92400e}
-.script-version-status.unknown{background:rgba(255,255,255,.8);border-color:#bfdbfe;color:#1e40af}

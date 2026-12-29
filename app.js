@@ -658,163 +658,6 @@ const saveSyncedIds = set => localStorage.setItem(SYNCED_KEY, JSON.stringify([..
 const sheetStatus = msg => { const el = $("s-status"); if (el) el.textContent = msg; };
 const unsyncedExpenses = () => { const s = loadSyncedIds(); return expenses.filter(e => !s.has(e.id)); };
 
-/* ---------- اطلاع‌رسانی به‌روزرسانی اسکریپت شیت ----------
-   برنامه همیشه آخرین نسخهٔ اسکریپت را همراه خودش دارد
-   (script-code.js)؛ همان نسخه، نسخهٔ «لازم» است. نسخهٔ اسکریپتی که
-   کاربر Deploy کرده از پاسخ GET/همگام‌سازی/تست خوانده می‌شود و اگر
-   قدیمی‌تر باشد، بنر بالای صفحه خبر می‌دهد. آفلاین یا نامشخص بودن
-   نسخه هیچ هشداری نمی‌سازد و همگام‌سازی با اسکریپت قدیمی هم قطع
-   نمی‌شود؛ فقط پشتیبان‌های تازه ممکن است انجام نشوند. */
-const REQUIRED_SCRIPT_VERSION =
-  window.HazinehParser.normalizeScriptVersion(
-    window.HazinehAppsScript && window.HazinehAppsScript.version) || 22;
-const SCRIPT_CHECK_KEY = "hazineh-script-version-check-v1";
-const SCRIPT_DISMISSED_KEY = "hazineh-script-update-dismissed-v1";
-// فاصلهٔ بررسی خودکار به وضعیت بستگی دارد (parser.js): قدیمی/نامشخص
-// تقریباً هر بازشدن، به‌روز هر ۶ ساعت. قبلاً همیشه ۶ ساعت بود و اگر
-// کاربر با همان آدرس قبلی Deploy تازه می‌کرد، هشدار نسخهٔ قبلی
-// (مثلاً ۱۹) ساعت‌ها کهنه می‌ماند.
-const loadScriptCheck = () => {
-  try { return JSON.parse(localStorage.getItem(SCRIPT_CHECK_KEY)) || {}; }
-  catch { return {}; }
-};
-const loadDismissedScriptVersion = () => {
-  try { return window.HazinehParser.normalizeScriptVersion(
-    localStorage.getItem(SCRIPT_DISMISSED_KEY)); } catch { return null; }
-};
-function deployedScriptVersion() {
-  const cfg = loadSheetCfg(), chk = loadScriptCheck();
-  if (!cfg.url || !cfg.token || chk.url !== cfg.url) return null;
-  return window.HazinehParser.normalizeScriptVersion(chk.version);
-}
-function scriptUpdateState() {
-  return window.HazinehParser.scriptUpdateState(
-    deployedScriptVersion(), REQUIRED_SCRIPT_VERSION,
-    loadDismissedScriptVersion());
-}
-function renderScriptUpdate() {
-  const st = scriptUpdateState();
-  const banner = $("script-update-banner");
-  if (banner) {
-    banner.hidden = !st.showBanner;
-    if (st.showBanner) {
-      const text = $("script-update-text");
-      if (text) text.textContent =
-        `اسکریپت متصل نسخه ${faNum(st.deployed)} است و نسخه ${faNum(st.required)} آماده شده؛ ` +
-        "برای پشتیبان کامل، کد را از تنظیمات کپی و Deploy جدید کنید. " +
-        "تا آن موقع همگام‌سازی معمولی همچنان کار می‌کند.";
-    }
-  }
-  const box = $("script-version-status");
-  if (box) {
-    const cfg = loadSheetCfg();
-    if (!cfg.url || !cfg.token) {
-      box.className = "script-version-status unknown";
-      box.textContent = `آخرین نسخه اسکریپت: ${faNum(REQUIRED_SCRIPT_VERSION)} · هنوز به گوگل‌شیت وصل نشده‌ای.`;
-    } else if (st.status === "current") {
-      box.className = "script-version-status current";
-      box.textContent = `✅ اسکریپت به‌روز است · نسخه متصل: ${faNum(st.deployed)} · آخرین نسخه: ${faNum(st.required)}`;
-    } else if (st.status === "update") {
-      box.className = "script-version-status update";
-      box.textContent = `⚠️ نیاز به به‌روزرسانی · نسخه متصل: ${faNum(st.deployed)} · آخرین نسخه: ${faNum(st.required)}`;
-    } else {
-      box.className = "script-version-status unknown";
-      box.textContent = `آخرین نسخه اسکریپت: ${faNum(REQUIRED_SCRIPT_VERSION)} · نسخه متصل هنوز مشخص نیست؛ «تست اتصال» یا یک همگام‌سازی آن را مشخص می‌کند.`;
-    }
-  }
-  return st;
-}
-function clearScriptCheck() {
-  try {
-    localStorage.removeItem(SCRIPT_CHECK_KEY);
-    localStorage.removeItem(SCRIPT_DISMISSED_KEY);
-  } catch {}
-  return renderScriptUpdate();
-}
-// پاسخ GET سلامت اسکریپت نباید از کش مرورگر بیاید؛ وگرنه بعد از
-// Deploy تازه هم نسخهٔ قبلی خوانده می‌شود.
-const scriptHealthUrl = url =>
-  url + (url.includes("?") ? "&" : "?") + "_hazineh_check=" + Date.now();
-function noteDeployedScriptVersion(version, url) {
-  const v = window.HazinehParser.normalizeScriptVersion(version);
-  const cfg = loadSheetCfg();
-  const targetUrl = url || cfg.url;
-  if (!v || !targetUrl) return renderScriptUpdate();
-  try {
-    localStorage.setItem(SCRIPT_CHECK_KEY, JSON.stringify(
-      { url: targetUrl, version: v, checkedAt: Date.now() }));
-  } catch {}
-  return renderScriptUpdate();
-}
-let scriptVersionCheckRunning = false;
-async function checkScriptVersion(force) {
-  renderScriptUpdate();
-  const cfg = loadSheetCfg();
-  if (!cfg.url || !cfg.token || !navigator.onLine || scriptVersionCheckRunning)
-    return scriptUpdateState();
-  const chk = loadScriptCheck();
-  const throttleMs = window.HazinehParser.scriptCheckThrottleMs(
-    deployedScriptVersion(), REQUIRED_SCRIPT_VERSION);
-  if (!force && chk.url === cfg.url && chk.checkedAt &&
-      Date.now() - chk.checkedAt < throttleMs)
-    return scriptUpdateState();
-  scriptVersionCheckRunning = true;
-  try {
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-    try {
-      const r = await fetch(scriptHealthUrl(cfg.url),
-        { method: "GET", mode: "cors", cache: "no-store",
-          ...(ctrl ? { signal: ctrl.signal } : {}) });
-      const data = await r.json().catch(() => null);
-      if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version != null)
-          noteDeployedScriptVersion(data.version, cfg.url);
-        else clearScriptCheck(); // نسخه نامشخص: هشدار کهنه نماند
-      }
-      // پاسخ نامعتبر/نسخهٔ نامشخص: سکوت؛ هشدار اشتباه نمی‌سازیم.
-    } finally { if (timer) clearTimeout(timer); }
-  } catch {
-    // آفلاین یا خطای شبکه: وضعیت قبلی/نامشخص می‌ماند، بدون هشدار تازه.
-  } finally { scriptVersionCheckRunning = false; }
-  return scriptUpdateState();
-}
-function openScriptGuide() {
-  const settings = $("settings"), guide = $("script-guide"), card = $("script-card");
-  if (settings) settings.open = true;
-  if (guide) guide.open = true;
-  if (card) setTimeout(() =>
-    card.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-}
-(function initScriptUpdateBanner() {
-  const guideBtn = $("script-update-guide");
-  const dismissBtn = $("script-update-dismiss");
-  const recheckBtn = $("script-update-recheck");
-  if (guideBtn) guideBtn.onclick = openScriptGuide;
-  if (recheckBtn) recheckBtn.onclick = async () => {
-    recheckBtn.disabled = true;
-    const label = recheckBtn.textContent;
-    recheckBtn.textContent = "در حال بررسی…";
-    try {
-      const st = await checkScriptVersion(true);
-      if (st.status === "current")
-        sheetStatus(`✅ اسکریپت به‌روز است (نسخه اسکریپت: ${faNum(st.deployed)}).`);
-      else if (st.status === "update")
-        sheetStatus(`⚠️ هنوز نسخه ${faNum(st.deployed)} پاسخ می‌دهد؛ ` +
-          "اگر Deploy تازه کرده‌ای، آدرس ‎/exec‎ جدید را در اتصال گوگل‌شیت ذخیره کن و دوباره بررسی کن.");
-    } finally {
-      recheckBtn.disabled = false;
-      recheckBtn.textContent = label;
-      renderScriptUpdate();
-    }
-  };
-  if (dismissBtn) dismissBtn.onclick = () => {
-    try { localStorage.setItem(SCRIPT_DISMISSED_KEY,
-      String(REQUIRED_SCRIPT_VERSION)); } catch {}
-    renderScriptUpdate();
-  };
-  renderScriptUpdate();
-})();
 const pad2 = n => (n < 10 ? "0" : "") + n;
 const toSheetRow = e => {
   const d = new Date(e.ts); // local date: early-morning expenses keep their own day
@@ -874,7 +717,6 @@ async function syncToSheet(manual) {
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.ok)
       throw new Error((data && data.error) || ("HTTP " + r.status));
-    if (data.version != null) noteDeployedScriptVersion(data.version, cfg.url);
     const synced = loadSyncedIds();
     plan.news.forEach(e => synced.add(e.id));
     plan.updates.forEach(e => synced.add(e.id));
@@ -937,9 +779,8 @@ async function restoreFromSheet() {
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.ok)
       throw new Error((data && data.error) || ("HTTP " + r.status));
-    if (data.version != null) noteDeployedScriptVersion(data.version, cfg.url);
     if (!Array.isArray(data.entries))
-      throw new Error("نسخه اسکریپت قدیمیه و بازیابی نداره؛ کد نسخه ۱۹ رو بچسبون و Deploy جدید بساز.");
+      throw new Error("بازیابی از این اسکریپت ممکن نیست؛ کد داخل «⚙️ تنظیمات ← 📜 اسکریپت گوگل شیت» رو بچسبون و Deploy جدید بساز.");
     const P = window.HazinehParser;
     const merged = P.mergeRestoredEntries(expenses, data.entries);
     expenses = merged.entries;
@@ -999,51 +840,25 @@ async function restoreFromSheet() {
     const url = $("s-url").value.trim(), token = $("s-token").value.trim();
     if (!url || !token) { sheetStatus("⚠️ آدرس و رمز هر دو لازمن."); return; }
     localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
-    // هر ذخیره یعنی نسخهٔ متصل باید از نو خوانده شود؛ حتی اگر آدرس
-    // همان قبلی باشد (Deploy تازه روی همان ‎/exec‎). اول هشدار کهنه
-    // پاک می‌شود، بعد بلافاصله بررسی تازه انجام می‌شود.
-    clearScriptCheck();
-    sheetStatus("✅ اتصال ذخیره شد؛ در حال بررسی نسخه اسکریپت…");
+    sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
     renderRestoreBanner();
-    checkScriptVersion(true).then(st => {
-      if (st.status === "current")
-        sheetStatus(`✅ اتصال ذخیره شد و اسکریپت به‌روزه (نسخه اسکریپت: ${faNum(st.deployed)}).`);
-      else if (st.status === "update")
-        sheetStatus(`✅ اتصال ذخیره شد، ولی اسکریپت هنوز نسخه ${faNum(st.deployed)} پاسخ می‌ده ` +
-          `(آخرین نسخه ${faNum(st.required)}).`);
-      else
-        sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
-    }).catch(() => {});
   });
   $("s-test").onclick = async () => {
     const url = $("s-url").value.trim() || loadSheetCfg().url;
     if (!url) { sheetStatus("⚠️ اول آدرس Web App رو وارد کن."); return; }
     sheetStatus("در حال تست اتصال…");
     try {
-      const r = await fetch(scriptHealthUrl(url),
+      const r = await fetch(url,
         { method: "GET", mode: "cors", cache: "no-store" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        // تست موفق روی آدرس تازه یعنی همان آدرس، اتصال فعلی است؛
-        // ذخیره‌اش می‌کنیم تا بنر و وضعیت تنظیمات همان لحظه به‌روز
-        // شوند، حتی اگر «ذخیره اتصال» زده نشده باشد.
         const cfg = loadSheetCfg();
         const token = $("s-token").value.trim() || cfg.token;
         if (token && (cfg.url !== url || cfg.token !== token)) {
           localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
-          if (cfg.url !== url) clearScriptCheck();
           renderRestoreBanner();
         }
-        const st = data.version != null
-          ? noteDeployedScriptVersion(data.version, url)
-          : clearScriptCheck();
-        if (st.status === "current")
-          sheetStatus(`✅ اتصال برقراره و اسکریپت به‌روزه (نسخه اسکریپت: ${faNum(st.deployed)}). حالا «همگام‌سازی با شیت» رو بزن.`);
-        else if (st.status === "update")
-          sheetStatus(`⚠️ اتصال برقراره ولی اسکریپت قدیمیه (نسخه ${faNum(st.deployed)}؛ آخرین نسخه ${faNum(st.required)}). ` +
-            "از «⚙️ تنظیمات ← 📜 اسکریپت گوگل شیت» کد رو کپی کن و طبق آموزش Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
-        else
-          sheetStatus("✅ اتصال برقراره، ولی نسخه اسکریپت مشخص نشد؛ برای اطمینان کد آخرین نسخه رو از تنظیمات کپی و Deploy جدید بساز.");
+        sheetStatus("✅ اتصال برقراره. حالا «همگام‌سازی با شیت» رو بزن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -1056,7 +871,11 @@ async function restoreFromSheet() {
   const bannerBtn = $("restore-banner-btn");
   if (bannerBtn) bannerBtn.onclick = () => restoreFromSheet();
   renderRestoreBanner();
-  checkScriptVersion(false).catch(() => {});
+  // پاک‌کردن دادهٔ قابلیت حذف‌شدهٔ بررسی نسخه از گوشی‌های قبلی.
+  try {
+    localStorage.removeItem("hazineh-script-version-check-v1");
+    localStorage.removeItem("hazineh-script-update-dismissed-v1");
+  } catch {}
 })();
 
 /* ---------- preview cards (confirm before save) ---------- */

@@ -36,15 +36,6 @@
     <p class="hint">روی این گوشی چیزی ثبت نشده، ولی اتصال گوگل‌شیت تنظیم شده. اگه برنامه رو حذف و دوباره اضافه کردی، با بازیابی از شیت همهٔ هزینه‌ها، درآمدها و هزینه‌های ثابتت برمی‌گردن.</p>
     <button id="restore-banner-btn" class="btn primary wide">♻️ بازیابی از شیت</button>
   </section>
-  <section class="card script-update-banner" id="script-update-banner" hidden role="alert">
-    <h2>🔔 نسخه جدید اسکریپت گوگل شیت آماده است</h2>
-    <p class="hint" id="script-update-text"></p>
-    <div class="preview-actions">
-      <button type="button" id="script-update-guide" class="btn primary">مشاهده آموزش</button>
-      <button type="button" id="script-update-recheck" class="btn">🔄 بررسی دوباره</button>
-      <button type="button" id="script-update-dismiss" class="btn">فعلاً نه</button>
-    </div>
-  </section>
   <section class="card" id="voice-card">
     <h2>🎙️ ثبت با صدا</h2>
     <div id="model-status" class="status">در حال آماده‌سازی موتور تبدیل گفتار…</div>
@@ -161,7 +152,6 @@
     <div id="script-card" class="settings-panel settings-panel-script">
       <h3 class="settings-sub"><span class="settings-sub-icon" aria-hidden="true">📜</span> اسکریپت گوگل شیت</h3>
       <p class="hint">آخرین کد اتصال به گوگل‌شیت (<span id="script-version">نسخه ۲۲</span>) همین‌جا توی برنامه هست؛ هر وقت خواستی برای خودت یا کسی بفرستیش، با دکمه زیر کپیش کن. بعد از چسباندن در Apps Script، مقدار <bdi dir="ltr">TOKEN</bdi> رو به رمز دلخواه خودت (یا اون شخص) تغییر بده.</p>
-      <div id="script-version-status" class="script-version-status" aria-live="polite"></div>
       <div class="preview-actions">
         <button type="button" id="script-copy" class="btn primary">📋 کپی کد</button>
       </div>
@@ -198,14 +188,13 @@
           <ol>
             <li>برگرد به «هزینه‌یار» و برو به بخش «🔗 اتصال به گوگل شیت».</li>
             <li>آدرس <bdi dir="ltr">/exec</bdi> رو بچسبون و همون رمزی رو که برای <bdi dir="ltr">TOKEN</bdi> گذاشته بودی وارد کن.</li>
-            <li>«ذخیره اتصال» و بعد «تست اتصال» رو بزن؛ باید نسخه اسکریپت رو نشون بده.</li>
+            <li>«ذخیره اتصال» و بعد «تست اتصال» رو بزن؛ باید پیام «اتصال برقراره» رو ببینی.</li>
             <li>در آخر «همگام‌سازی با شیت» رو بزن. تموم شد! 🎉 از این به بعد هر هزینه‌ای ثبت کنی خودکار به شیتت فرستاده می‌شه.</li>
           </ol>
 
           <h4>نکته‌ها</h4>
           <ul>
             <li>برگه‌های «هزینه‌ها»، «هزینه‌های ثابت»، «کارت‌ها» و «دسته‌بندی‌ها» خودکار توی شیت ساخته می‌شن؛ اسم این برگه‌ها رو عوض نکن، چون برنامه با همین اسم پیداشون می‌کنه.</li>
-            <li>لازم نیست خودت دنبال نسخه جدید بگردی؛ هر وقت آپدیتی به اسکریپت تازه نیاز داشته باشد، برنامه خودش بالای صفحه خبر می‌دهد. آپدیت‌هایی که فقط خود برنامه را عوض می‌کنند، نیازی به Deploy جدید ندارند.</li>
             <li>برای به‌روزرسانی اسکریپت در آینده: کد جدید رو از همین‌جا کپی و جای کد قبلی بچسبون (رمزت رو نگه دار)، بعد دوباره <bdi dir="ltr">Deploy ← New deployment</bdi> بزن و آدرس <bdi dir="ltr">/exec</bdi> جدید رو توی برنامه جای آدرس قبلی بذار.</li>
             <li>آدرس و رمز رو خصوصی نگه دار؛ هر کسی این دو تا رو داشته باشه می‌تونه به شیتت هزینه اضافه یا ازش حذف کنه.</li>
           </ul>
@@ -222,7 +211,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۴۴</p>
+    نسخه ۴۵</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>

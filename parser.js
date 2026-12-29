@@ -998,41 +998,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  /* ---------- نسخه اسکریپت گوگل‌شیت ---------- */
-  // فقط عدد صحیح مثبت معتبر است؛ نبودن/خراب بودن یعنی «نامشخص» و
-  // نباید هشدار به‌روزرسانیِ اشتباه بسازد.
-  function normalizeScriptVersion(v) {
-    var t = String(v == null ? "" : v)
-      .replace(/[۰-۹]/g, function (d) { return FA_DIGITS.indexOf(d); })
-      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
-      .trim();
-    if (!/^\d+$/.test(t)) return null;
-    var n = parseInt(t, 10);
-    return n > 0 ? n : null;
-  }
-  // dismissedVersion فقط همان نسخهٔ لازم را ساکت می‌کند؛ با آمدن نسخهٔ
-  // لازمِ بعدی، بنر دوباره دیده می‌شود.
-  function scriptUpdateState(deployed, required, dismissedVersion) {
-    var d = normalizeScriptVersion(deployed);
-    var r = normalizeScriptVersion(required);
-    var dismissed = normalizeScriptVersion(dismissedVersion);
-    if (!d || !r) return { status: "unknown", deployed: d, required: r, showBanner: false };
-    if (d >= r) return { status: "current", deployed: d, required: r, showBanner: false };
-    return { status: "update", deployed: d, required: r,
-      showBanner: dismissed !== r };
-  }
-  // فاصلهٔ بررسی خودکار نسخه هنگام بازشدن برنامه. اگر اسکریپت قدیمی
-  // یا نامشخص باشد، کاربر ممکن است همین حالا Deploy تازه کرده باشد
-  // (حتی با همان آدرس قبلی)؛ پس تقریباً هر بازشدن دوباره بررسی می‌شود
-  // تا هشدار کهنه نماند. فقط وقتی به‌روز است، بررسی کم‌تکرار می‌شود.
-  function scriptCheckThrottleMs(deployed, required) {
-    var st = scriptUpdateState(deployed, required, null);
-    if (st.status === "current") return 6 * 60 * 60 * 1000;
-    if (st.status === "update") return 30 * 1000;
-    return 60 * 1000;
-  }
-
-  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, normalizeDefaultCard: normalizeDefaultCard, preselectCard: preselectCard, applyDefaultCardChange: applyDefaultCardChange, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, normalizeScriptVersion: normalizeScriptVersion, scriptUpdateState: scriptUpdateState, scriptCheckThrottleMs: scriptCheckThrottleMs, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, normalizeDefaultCard: normalizeDefaultCard, preselectCard: preselectCard, applyDefaultCardChange: applyDefaultCardChange, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
