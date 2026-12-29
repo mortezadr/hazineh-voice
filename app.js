@@ -429,5 +429,14 @@ $("mic").onclick = async () => {
 
 renderList();
 bootAsr();
-if ("serviceWorker" in navigator && window.isSecureContext)
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && window.isSecureContext) {
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js")
+    .then(reg => reg.update())
+    .catch(() => {});
+}
