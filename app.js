@@ -1120,6 +1120,55 @@ $("mic").onclick = async () => {
   }
 };
 
+/* ---------- اسکریپت گوگل شیت (تنظیمات ← 📜 کپی کد) ---------- */
+// کد از script-code.js می‌آید که از apps-script/Code.gs ساخته شده تا
+// همیشه دقیقاً آخرین نسخه باشد؛ بعد از هر تغییر Code.gs دوباره بسازش.
+(function initScriptCopy() {
+  const data = window.HazinehAppsScript;
+  const btn = $("script-copy"), status = $("script-status");
+  if (!btn || !data || !data.code) return;
+  const verEl = $("script-version");
+  if (verEl) verEl.textContent = "نسخه " + faNum(data.version);
+  const view = $("script-view"), pre = $("script-code-pre");
+  if (view && pre) view.addEventListener("toggle", () => {
+    if (view.open && !pre.textContent) pre.textContent = data.code;
+  });
+  let resetTimer = null;
+  const done = okCopy => {
+    status.textContent = okCopy
+      ? `✅ کد اسکریپت نسخه ${faNum(data.version)} کپی شد؛ توی Apps Script بچسبونش و TOKEN رو عوض کن.`
+      : "⚠️ کپی خودکار نشد؛ «مشاهده کد» رو باز کن و کد رو دستی انتخاب و کپی کن.";
+    btn.textContent = okCopy ? "✅ کپی شد" : "📋 کپی کد";
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => { btn.textContent = "📋 کپی کد"; }, 2500);
+  };
+  btn.onclick = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(data.code);
+        done(true);
+        return;
+      }
+      throw new Error("no clipboard api");
+    } catch {
+      // fallback: textarea موقت + execCommand (سافاری قدیمی و غیره)
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = data.code;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, ta.value.length);
+        const okCopy = document.execCommand("copy");
+        ta.remove();
+        done(!!okCopy);
+      } catch { done(false); }
+    }
+  };
+})();
+
 renderList();
 bootAsr();
 if ("serviceWorker" in navigator && window.isSecureContext) {

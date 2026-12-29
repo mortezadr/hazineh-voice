@@ -251,3 +251,15 @@ footer a{color:var(--teal-700)}
 .card-default-btn{font:inherit;font-size:12.5px;font-weight:700;padding:6px 11px;border-radius:999px;
   border:1.5px solid #fed7aa;background:#fff7ed;color:#9a3412;cursor:pointer;white-space:nowrap}
 .card-default-btn.on{background:#ffedd5;border-color:#f59e0b;color:#92400e}
+
+.settings-panel-script{background:linear-gradient(180deg,#eff6ff,#fbfdff);border-color:#bfdbfe;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(37,99,235,.06)}
+.settings-panel-script .settings-sub{color:#1e3a8a}
+.settings-panel-script .settings-sub-icon{background:#dbeafe;border:1px solid #bfdbfe}
+#script-view{margin-top:10px}
+#script-view summary{cursor:pointer;font-size:14px;font-weight:700;color:#1d4ed8;padding:4px 0}
+#script-code-pre{direction:ltr;text-align:left;font-family:ui-monospace,Menlo,Consolas,monospace;
+  font-size:11px;line-height:1.55;background:rgba(255,255,255,.9);border:1px solid #bfdbfe;
+  border-radius:12px;padding:10px;max-height:320px;overflow:auto;white-space:pre;
+  -webkit-overflow-scrolling:touch}
+#script-status{margin-top:6px}

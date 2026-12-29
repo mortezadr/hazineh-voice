@@ -29,7 +29,7 @@
 
 ۱. یک [گوگل شیت](https://sheets.new) جدید بسازید.
 ۲. از منوی **Extensions** گزینه **Apps Script** را بزنید.
-۳. همهٔ کد پیش‌فرض را پاک کنید و محتوای فایل [`apps-script/Code.gs`](apps-script/Code.gs) همین مخزن را بچسبانید.
+۳. همهٔ کد پیش‌فرض را پاک کنید و محتوای فایل [`apps-script/Code.gs`](apps-script/Code.gs) همین مخزن را بچسبانید. (همین کد داخل خود برنامه هم هست: **⚙️ تنظیمات ← 📜 اسکریپت گوگل شیت ← 📋 کپی کد**.)
 ۴. بالای کد، مقدار `TOKEN` را از `'CHANGE_ME'` به یک رمز دلخواه و سخت‌حدس تغییر دهید و ذخیره کنید (Ctrl+S).
 ۵. دکمه **Deploy** ← **New deployment** ← نوع **Web app** را انتخاب کنید؛
    **Execute as: Me** و **Who has access: Anyone** ← **Deploy**.
