@@ -350,7 +350,13 @@ function ensureLayout_(sheet) {
     var typeCell = row[col['نوع']];
     if (typeCell !== 'هزینه' && typeCell !== 'درآمد') {
       if (typeCell !== '' && typeCell != null) fixed = true; else filled = true;
-      setCell_(row, 'نوع', 'هزینه');
+      // ردیف درآمدیِ قبل از ستون «نوع» (مثل حقوق و پاداش) از روی
+      // دسته‌اش شناخته می‌شود تا اشتباهی «هزینه» نشود.
+      var incomeCats = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
+        'اجاره دریافتی', 'کار جانبی', 'سایر درآمد'];
+      setCell_(row, 'نوع',
+        incomeCats.indexOf(String(row[col['دسته']] || '').trim()) !== -1
+          ? 'درآمد' : 'هزینه');
     }
 
     // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
