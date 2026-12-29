@@ -5,11 +5,16 @@
       <stop offset=".5" stop-color="#0f766e"/>
       <stop offset="1" stop-color="#0d5450"/>
     </linearGradient>
+    <linearGradient id="coin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset=".55" stop-color="#f59e0b"/>
+      <stop offset="1" stop-color="#d97706"/>
+    </linearGradient>
   </defs>
   <rect width="512" height="512" fill="url(#bg)"/>
   <g fill="none" stroke="#fff" stroke-linecap="round">
-    <path d="M330 150a118 118 0 0 1 0 164" stroke-width="17"/>
-    <path d="M362 118a162 162 0 0 1 0 228" stroke-width="17" opacity=".65"/>
+    <path d="M307 128a132 132 0 0 1 0 208" stroke-width="17"/>
+    <path d="M332 96a172 172 0 0 1 0 272" stroke-width="17" opacity=".65"/>
     <path d="M140 252a98 98 0 0 0 172 0" stroke-width="27"/>
     <path d="M226 352v52M176 416h100" stroke-width="27"/>
   </g>
@@ -17,7 +22,8 @@
   <g stroke="#14b8a6" stroke-width="15" stroke-linecap="round">
     <path d="M200 140h52M200 176h52M200 212h52"/>
   </g>
-  <circle cx="374" cy="380" r="88" fill="#f59e0b"/>
-  <circle cx="374" cy="380" r="68" fill="none" stroke="#fbbf24" stroke-width="9"/>
-  <text x="374" y="380" font-family="Tahoma, Arial, sans-serif" font-size="105" font-weight="bold" fill="#fff" text-anchor="middle" dominant-baseline="central">ت</text>
+  <circle cx="374" cy="380" r="88" fill="url(#coin)"/>
+  <circle cx="374" cy="380" r="68" fill="none" stroke="#fdd68a" stroke-width="9"/>
+  <ellipse cx="350" cy="340" rx="30" ry="20" fill="#fff" opacity=".28"/>
+  <path d="M374 346l8 26 26 8-26 8-8 26-8-26-26-8 26-8z" fill="#fff" opacity=".95"/>
 </svg>
