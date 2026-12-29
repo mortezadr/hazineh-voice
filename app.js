@@ -491,6 +491,7 @@ async function restoreFromSheet() {
 /* ---------- preview cards (confirm before save) ---------- */
 function showPreview(items, transcript) {
   const box = $("preview");
+  setTimeout(() => box.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
   if (!items.length) {
     box.innerHTML = `<div class="preview-card"><div class="p-head">🤔 مبلغی توی حرفت پیدا نکردم</div>` +
       `<div>«${escapeHtml(transcript)}»<br>دوباره بگو، مثلاً: «دویست هزار تومن هزینه سیب» یا دستی ثبت کن.</div></div>`;
@@ -719,7 +720,7 @@ $("mic").onclick = async () => {
     r.stream.getTracks().forEach(t => t.stop()); r.ctx.close();
     worker.postMessage({ type: "stop" });
     $("mic").classList.remove("recording"); $("mic").textContent = "🎤";
-    $("mic-label").textContent = "برای گفتن هزینه یا درآمد، دکمه رو بزن";
+    $("mic-label").textContent = "دکمه میکروفون پایین صفحه رو بزن و هزینه یا درآمد رو بگو 👇";
     return;
   }
   try {
@@ -727,6 +728,7 @@ $("mic").onclick = async () => {
     worker.postMessage({ type: "start" });
     recording = await openMic(x => worker.postMessage({ type: "audio", x }, [x.buffer]));
     $("mic").classList.add("recording"); $("mic").textContent = "⏹️";
+    $("voice-card").scrollIntoView({ behavior: "smooth", block: "start" });
     $("mic-label").textContent = "🎙️ دارم گوش می‌دم… هزینه یا درآمد رو بگو، بعد دکمه رو بزن";
   } catch (err) {
     $("mic-label").textContent = "⚠️ به میکروفون دسترسی نیست: " + err.message;
