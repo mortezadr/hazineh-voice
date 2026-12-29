@@ -19,8 +19,12 @@
 // می‌ماند. با اولین همگام‌سازی، ستون‌های شمسی به ردیف‌های قبلی
 // هم خودکار اضافه می‌شوند.
 //
+// این نسخه علاوه بر ثبت هزینه جدید، ویرایش و حذف هزینه‌ها را هم
+// با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
+// را خودکار تعمیر می‌کند.
+//
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
-// می‌تواند ردیف به شیت اضافه کند. آن را با کسی به اشتراک نگذارید.
+// می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
@@ -49,6 +53,8 @@ function doPost(e) {
       return jsonOut_({ ok: false, error: 'رمز اشتباه است (token mismatch)' });
     }
     var expenses = Array.isArray(body.expenses) ? body.expenses : [];
+    var updates = Array.isArray(body.updates) ? body.updates : [];
+    var deletes = Array.isArray(body.deletes) ? body.deletes : [];
 
     var lock = LockService.getScriptLock();
     lock.waitLock(30000);
@@ -56,28 +62,39 @@ function doPost(e) {
       var sheet = getSheet_();
       var layout = ensureLayout_(sheet); // ستون‌های شمسی + تعمیر ردیف‌های قبلی
       var migrated = layout.migrated, repaired = layout.repaired;
-      var lastRow = sheet.getLastRow();
-      var existing = {};
-      if (lastRow > 1) {
-        var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
-        for (var i = 0; i < ids.length; i++) existing[String(ids[i][0])] = true;
+      // نقشه شناسه ← شماره ردیف
+      function idRowMap_() {
+        var map = {}, lr = sheet.getLastRow();
+        if (lr > 1) {
+          var ids = sheet.getRange(2, 1, lr - 1, 1).getValues();
+          for (var i = 0; i < ids.length; i++) map[String(ids[i][0])] = i + 2;
+        }
+        return map;
       }
-      var rows = [];
-      for (var j = 0; j < expenses.length; j++) {
-        var x = expenses[j] || {};
-        var id = String(x.id || '');
-        if (!id || existing[id]) continue; // تکراری‌ها رد می‌شوند
-        existing[id] = true;
+      function rowFor_(x, keepCreatedAt) {
         var sh = shamsiFor_(x); // از برنامه می‌آید؛ اگر نبود، اینجا حساب می‌شود
-        rows.push([
-          id,
+        return [
+          String(x.id || ''),
           String(x.dateISO || ''),
           sh.dateShamsi, sh.monthShamsi, sh.monthNameShamsi,
           Number(x.amount) || 0,
           String(x.title || ''),
           String(x.category || ''),
-          cleanCreatedAt_(x.createdAtLocal) || cleanCreatedAt_(x.createdAt) || ''
-        ]);
+          // در ویرایش، «زمان ثبت» اصلی ردیف حفظ می‌شود.
+          keepCreatedAt || cleanCreatedAt_(x.createdAtLocal) ||
+            cleanCreatedAt_(x.createdAt) || ''
+        ];
+      }
+
+      // ۱) هزینه‌های جدید (تکراری‌ها رد می‌شوند)
+      var existing = idRowMap_();
+      var rows = [];
+      for (var j = 0; j < expenses.length; j++) {
+        var x = expenses[j] || {};
+        var id = String(x.id || '');
+        if (!id || existing[id]) continue;
+        existing[id] = -1;
+        rows.push(rowFor_(x, ''));
       }
       if (rows.length) {
         var startRow = sheet.getLastRow() + 1;
@@ -86,8 +103,49 @@ function doPost(e) {
         applyTextFormat_(sheet, startRow, rows.length);
         sheet.getRange(startRow, 1, rows.length, HEADERS.length).setValues(rows);
       }
+
+      // ۲) ویرایش‌ها: ردیف با شناسه پیدا و بازنویسی می‌شود؛
+      // اگر پیدا نشد، مثل هزینه جدید اضافه می‌شود.
+      var updated = 0;
+      if (updates.length) {
+        var mapU = idRowMap_();
+        for (var u = 0; u < updates.length; u++) {
+          var ux = updates[u] || {};
+          var uid = String(ux.id || '');
+          if (!uid) continue;
+          var uRow = mapU[uid];
+          if (uRow) {
+            var keep = sheet.getRange(uRow, 9, 1, 1).getValues()[0][0];
+            applyTextFormat_(sheet, uRow, 1);
+            sheet.getRange(uRow, 1, 1, HEADERS.length)
+              .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''))]);
+          } else {
+            var aRow = sheet.getLastRow() + 1;
+            applyTextFormat_(sheet, aRow, 1);
+            sheet.getRange(aRow, 1, 1, HEADERS.length).setValues([rowFor_(ux, '')]);
+            mapU[uid] = aRow;
+          }
+          updated++;
+        }
+      }
+
+      // ۳) حذف‌ها: از پایین به بالا تا شماره ردیف‌ها جابه‌جا نشوند.
+      // شناسه‌ای که در شیت نیست، بی‌خطا رد می‌شود.
+      var deleted = 0;
+      if (deletes.length) {
+        var mapD = idRowMap_();
+        var delRows = [];
+        deletes.forEach(function (d) {
+          var r = mapD[String(d)];
+          if (r && delRows.indexOf(r) === -1) delRows.push(r);
+        });
+        delRows.sort(function (a, b) { return b - a; });
+        delRows.forEach(function (r) { sheet.deleteRow(r); deleted++; });
+      }
+
       return jsonOut_({
-        ok: true, added: rows.length, migrated: migrated, repaired: repaired,
+        ok: true, added: rows.length, updated: updated, deleted: deleted,
+        migrated: migrated, repaired: repaired,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {

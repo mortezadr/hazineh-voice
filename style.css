@@ -71,7 +71,8 @@ form#manual-form { display: grid; gap: 8px; }
 .expense .e-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .expense .e-cat { font-size: 12px; color: #0f766e; background: #ccfbf1; padding: 2px 8px; border-radius: 999px; }
 .expense .e-amount { font-weight: 700; white-space: nowrap; }
-.expense .e-del { border: none; background: none; cursor: pointer; font-size: 16px; padding: 4px; }
+.expense .e-del, .expense .e-edit { border: none; background: none; cursor: pointer; font-size: 16px; padding: 4px; }
+.expense .e-edit { color: #0f766e; }
 .empty { text-align: center; color: #5f8a86; }
 .month-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .month-nav strong { font-size: 17px; }

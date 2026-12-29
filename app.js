@@ -12,6 +12,10 @@ const LS_KEY = "hazineh-expenses-v1";
 const loadExpenses = () => { try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; } catch { return []; } };
 const saveExpenses = list => localStorage.setItem(LS_KEY, JSON.stringify(list));
 let expenses = loadExpenses();
+const PENDING_KEY = "hazineh-sheet-pending-v1";
+const loadPending = () => { try { return window.HazinehParser.normalizeQueue(JSON.parse(localStorage.getItem(PENDING_KEY))); } catch { return { updates: [], deletes: [] }; } };
+const savePending = q => localStorage.setItem(PENDING_KEY, JSON.stringify(window.HazinehParser.normalizeQueue(q)));
+const wasSynced = id => loadSyncedIds().has(id);
 
 function addExpense(amount, title, category) {
   expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, ts: Date.now() });
@@ -44,13 +48,63 @@ function renderList() {
     html += `<div class="expense"><span class="e-title">${escapeHtml(e.title)}</span>` +
       `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
       `<span class="e-amount">${faNum(e.amount)} تومان</span>` +
-      `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>`;
+      `<button class="e-edit" data-edit="${e.id}" title="ویرایش">✎</button>` +
+      `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>` +
+      `<div class="edit-slot" id="edit-${e.id}"></div>`;
   }
   $("list").innerHTML = html;
   document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
-    expenses = expenses.filter(e => e.id !== b.dataset.del); saveExpenses(expenses); renderList();
+    const e = expenses.find(x => x.id === b.dataset.del);
+    if (!e || !confirm(`«${e.title}» حذف بشه؟`)) return;
+    savePending(window.HazinehParser.queueAfterDelete(loadPending(), e.id, wasSynced(e.id)));
+    expenses = expenses.filter(x => x.id !== e.id); saveExpenses(expenses); renderList();
+    autoSyncSheet();
   });
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => showEditForm(b.dataset.edit));
   renderReport();
+}
+
+
+/* ---------- edit expense ---------- */
+function showEditForm(id) {
+  const e = expenses.find(x => x.id === id);
+  const slot = $("edit-" + id);
+  if (!e || !slot) return;
+  if (slot.innerHTML) { slot.innerHTML = ""; return; } // toggle close
+  const d = new Date(e.ts);
+  const dateVal = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  slot.innerHTML = `
+    <div class="preview-card">
+      <div class="p-head">✎ ویرایش هزینه</div>
+      <div class="preview-row">
+        <input class="ed-title" type="text" value="${escapeHtml(e.title)}" aria-label="عنوان">
+        <input class="ed-amount" type="number" inputmode="numeric" value="${e.amount}" aria-label="مبلغ به تومان">
+      </div>
+      <div class="preview-row">
+        <select class="ed-category">${catOptions(window.HazinehParser.normalizeCategory(e.category))}</select>
+        <input class="ed-date" type="date" value="${dateVal}" aria-label="تاریخ">
+      </div>
+      <div class="preview-actions">
+        <button class="btn primary ed-save">ذخیره ویرایش</button>
+        <button class="btn ed-cancel">انصراف</button>
+      </div>
+    </div>`;
+  slot.querySelector(".ed-cancel").onclick = () => { slot.innerHTML = ""; };
+  slot.querySelector(".ed-save").onclick = () => {
+    const title = slot.querySelector(".ed-title").value.trim();
+    const amount = parseInt(slot.querySelector(".ed-amount").value, 10);
+    if (!title || !amount) return;
+    const dv = slot.querySelector(".ed-date").value;
+    if (dv) {
+      const [y, m, dd] = dv.split("-").map(Number);
+      const nd = new Date(e.ts); nd.setFullYear(y, m - 1, dd); e.ts = nd.getTime();
+    }
+    e.title = title; e.amount = amount;
+    e.category = slot.querySelector(".ed-category").value;
+    savePending(window.HazinehParser.queueAfterEdit(loadPending(), e.id, wasSynced(e.id)));
+    saveExpenses(expenses); renderList();
+    autoSyncSheet();
+  };
 }
 
 /* ---------- monthly report (Shamsi) ---------- */
@@ -148,8 +202,9 @@ async function syncToSheet(manual) {
     if (manual) sheetStatus("⚠️ اول آدرس و رمز اتصال رو وارد و ذخیره کن.");
     return false;
   }
-  const pending = unsyncedExpenses();
-  if (!pending.length && !manual) return true;
+  const plan = window.HazinehParser.syncPlan(expenses, [...loadSyncedIds()], loadPending());
+  const pendingCount = plan.news.length + plan.updates.length + plan.deletes.length;
+  if (!pendingCount && !manual) return true;
   // Manual sync posts even with nothing pending, so the script can
   // migrate/backfill Shamsi columns on older sheets.
   if (!navigator.onLine) {
@@ -163,15 +218,34 @@ async function syncToSheet(manual) {
     const r = await fetch(cfg.url, {
       method: "POST", mode: "cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ token: cfg.token, expenses: pending.map(toSheetRow) })
+      body: JSON.stringify({
+        token: cfg.token,
+        expenses: plan.news.map(toSheetRow),
+        updates: plan.updates.map(toSheetRow),
+        deletes: plan.deletes
+      })
     });
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.ok)
       throw new Error((data && data.error) || ("HTTP " + r.status));
     const synced = loadSyncedIds();
-    pending.forEach(e => synced.add(e.id));
+    plan.news.forEach(e => synced.add(e.id));
+    plan.updates.forEach(e => synced.add(e.id));
+    plan.deletes.forEach(id => synced.delete(id));
     saveSyncedIds(synced);
-    sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
+    // فقط تغییراتی که همین حالا فرستاده شدن از صف پاک می‌شن؛
+    // اگه وسط همگام‌سازی ویرایش/حذف تازه‌ای شده باشه، توی صف می‌مونه.
+    const sentU = new Set(plan.updates.map(e => String(e.id)));
+    const sentD = new Set(plan.deletes.map(String));
+    const q = loadPending();
+    savePending({
+      updates: q.updates.filter(id => !sentU.has(id)),
+      deletes: q.deletes.filter(id => !sentD.has(id))
+    });
+    sheetStatus(`✅ همگام شد: ${faNum(data.added || 0)} هزینه جدید اضافه شد` +
+      (data.updated ? `، ${faNum(data.updated)} هزینه ویرایش شد` : "") +
+      (data.deleted ? `، ${faNum(data.deleted)} هزینه حذف شد` : "") +
+      ` (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
       (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
       (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
     return true;
@@ -190,8 +264,9 @@ function autoSyncSheet() {
   if (cfg.url) $("s-url").value = cfg.url;
   if (cfg.token) $("s-token").value = cfg.token;
   if (cfg.url && cfg.token) {
-    const n = unsyncedExpenses().length;
-    sheetStatus(n ? `اتصال تنظیم شده؛ ${faNum(n)} هزینه هنوز به شیت نرفته.` : "✅ اتصال تنظیم شده و همه هزینه‌ها همگام‌ان.");
+    const plan = window.HazinehParser.syncPlan(expenses, [...loadSyncedIds()], loadPending());
+    const n = plan.news.length + plan.updates.length + plan.deletes.length;
+    sheetStatus(n ? `اتصال تنظیم شده؛ ${faNum(n)} تغییر هنوز به شیت نرفته.` : "✅ اتصال تنظیم شده و همه هزینه‌ها همگام‌ان.");
   }
   $("sheet-form").addEventListener("submit", ev => {
     ev.preventDefault();

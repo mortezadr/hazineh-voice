@@ -316,7 +316,50 @@
     };
   }
 
-  var api = { gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+
+  /* ---------- صف همگام‌سازی حذف/ویرایش با گوگل‌شیت (توابع خالص) ---------- */
+  function normalizeQueue(q) {
+    var out = { updates: [], deletes: [] };
+    if (!q) return out;
+    ["updates", "deletes"].forEach(function (k) {
+      (Array.isArray(q[k]) ? q[k] : []).forEach(function (id) {
+        id = String(id);
+        if (id && out[k].indexOf(id) === -1) out[k].push(id);
+      });
+    });
+    // حذف بر ویرایش مقدم است
+    out.updates = out.updates.filter(function (id) { return out.deletes.indexOf(id) === -1; });
+    return out;
+  }
+  function queueAfterEdit(queue, id, wasSynced) {
+    var q = normalizeQueue(queue);
+    if (wasSynced && q.deletes.indexOf(String(id)) === -1 && q.updates.indexOf(String(id)) === -1)
+      q.updates.push(String(id));
+    return q;
+  }
+  function queueAfterDelete(queue, id, wasSynced) {
+    var q = normalizeQueue(queue);
+    q.updates = q.updates.filter(function (x) { return x !== String(id); });
+    if (wasSynced && q.deletes.indexOf(String(id)) === -1) q.deletes.push(String(id));
+    return q;
+  }
+  // expenses: هزینه‌های فعلی گوشی؛ syncedIds: شناسه‌های قبلاً رفته به شیت
+  function syncPlan(expenses, syncedIds, queue) {
+    var synced = {};
+    (syncedIds || []).forEach(function (id) { synced[String(id)] = true; });
+    var q = normalizeQueue(queue);
+    var byId = {};
+    (expenses || []).forEach(function (e) { if (e && e.id != null) byId[String(e.id)] = e; });
+    var news = [], updates = [];
+    (expenses || []).forEach(function (e) {
+      if (!e || e.id == null) return;
+      if (!synced[String(e.id)]) news.push(e);
+      else if (q.updates.indexOf(String(e.id)) !== -1) updates.push(e);
+    });
+    return { news: news, updates: updates, deletes: q.deletes.slice() };
+  }
+
+  var api = { normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
