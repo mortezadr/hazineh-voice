@@ -1,6 +1,16 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const faNum = n => Number(n).toLocaleString("fa-IR");
+const faNum = n => window.HazinehParser.formatAmountFa(n);
+const parseAmount = v => window.HazinehParser.parseAmountInput(v);
+// ورودی مبلغ: موقع تایپ جداکنندهٔ هزارگان می‌گیرد (۱٬۲۳۴٬۵۶۷)
+function bindAmountInput(el) {
+  if (!el || el.dataset.amountBound) return;
+  el.dataset.amountBound = "1";
+  el.addEventListener("input", () => {
+    const v = parseAmount(el.value);
+    el.value = v ? faNum(v) : "";
+  });
+}
 const CATEGORIES = window.HazinehParser.CATEGORIES;
 const INCOME_CATEGORIES = window.HazinehParser.INCOME_CATEGORIES;
 const CAT_META = window.HazinehParser.CATEGORY_META;
@@ -95,7 +105,7 @@ function showEditForm(id) {
       <div class="p-head">✎ ویرایش ${entryType(e) === "income" ? "درآمد" : "هزینه"}</div>
       <div class="preview-row">
         <input class="ed-title" type="text" value="${escapeHtml(e.title)}" aria-label="عنوان">
-        <input class="ed-amount" type="number" inputmode="numeric" value="${e.amount}" aria-label="مبلغ به تومان">
+        <input class="ed-amount amount-input" type="text" inputmode="numeric" autocomplete="off" value="${faNum(e.amount)}" aria-label="مبلغ به تومان">
       </div>
       <div class="preview-row">
         <select class="ed-type" aria-label="نوع">${typeOptions(entryType(e))}</select>
@@ -107,6 +117,7 @@ function showEditForm(id) {
         <button class="btn ed-cancel">انصراف</button>
       </div>
     </div>`;
+  bindAmountInput(slot.querySelector(".ed-amount"));
   slot.querySelector(".ed-type").onchange = ev => {
     const t = ev.target.value;
     slot.querySelector(".ed-category").innerHTML =
@@ -115,7 +126,8 @@ function showEditForm(id) {
   slot.querySelector(".ed-cancel").onclick = () => { slot.innerHTML = ""; };
   slot.querySelector(".ed-save").onclick = () => {
     const title = slot.querySelector(".ed-title").value.trim();
-    const amount = parseInt(slot.querySelector(".ed-amount").value, 10);
+    bindAmountInput(slot.querySelector(".ed-amount"));
+    const amount = parseAmount(slot.querySelector(".ed-amount").value);
     if (!title || !amount) return;
     const dv = slot.querySelector(".ed-date").value;
     if (dv) {
@@ -188,9 +200,11 @@ $("m-type").onchange = ev => {
   $("m-category").innerHTML = catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
   $("m-submit").textContent = t === "income" ? "ثبت درآمد" : "ثبت هزینه";
 };
+bindAmountInput($("m-amount"));
+bindAmountInput($("f-amount"));
 $("manual-form").addEventListener("submit", ev => {
   ev.preventDefault();
-  const title = $("m-title").value.trim(), amount = parseInt($("m-amount").value, 10);
+  const title = $("m-title").value.trim(), amount = parseAmount($("m-amount").value);
   if (!title || !amount) return;
   addExpense(amount, title, $("m-category").value, $("m-type").value);
   $("m-title").value = ""; $("m-amount").value = "";
@@ -253,7 +267,7 @@ function renderFixed() {
     const f = fixedItems.find(x => x.id === b.dataset.fedit);
     if (!f) return;
     editingFixedId = f.id;
-    $("f-title").value = f.title; $("f-amount").value = f.amount;
+    $("f-title").value = f.title; $("f-amount").value = faNum(f.amount);
     $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
     $("f-due").value = f.dueDay || "";
     $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
@@ -283,7 +297,7 @@ $("f-category").innerHTML = catOptions("اقساط و وام", "expense");
 $("f-cancel").onclick = resetFixedForm;
 $("fixed-form").addEventListener("submit", ev => {
   ev.preventDefault();
-  const title = $("f-title").value.trim(), amount = parseInt($("f-amount").value, 10);
+  const title = $("f-title").value.trim(), amount = parseAmount($("f-amount").value);
   if (!title || !amount) return;
   const dueDay = window.HazinehParser.normalizeDueDay($("f-due").value);
   if (editingFixedId) {
@@ -508,7 +522,7 @@ function showPreview(items, transcript) {
       <div class="p-head">✅ این ${it.type === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟</div>
       <div class="preview-row">
         <input class="p-title" type="text" value="${escapeHtml(it.title)}" aria-label="عنوان">
-        <input class="p-amount" type="number" inputmode="numeric" value="${it.amount}" aria-label="مبلغ به تومان">
+        <input class="p-amount amount-input" type="text" inputmode="numeric" autocomplete="off" value="${faNum(it.amount)}" aria-label="مبلغ به تومان">
       </div>
       <div class="preview-row">
         <select class="p-type" aria-label="نوع">${typeOptions(it.type)}</select>
@@ -525,7 +539,8 @@ function showPreview(items, transcript) {
       </div>
     </div>`).join("");
   box.querySelectorAll(".preview-card").forEach(card => {
-    card.querySelector(".p-type").onchange = ev => {
+    bindAmountInput(card.querySelector(".p-amount"));
+      card.querySelector(".p-type").onchange = ev => {
       const t = ev.target.value;
       card.querySelector(".p-category").innerHTML =
         catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
@@ -537,7 +552,7 @@ function showPreview(items, transcript) {
         card.querySelector(".p-date-label strong").textContent = shamsiLabelOf(ev.target.value);
     };
     card.querySelector(".p-save").onclick = () => {
-      const amount = parseInt(card.querySelector(".p-amount").value, 10);
+      const amount = parseAmount(card.querySelector(".p-amount").value);
       const title = card.querySelector(".p-title").value.trim();
       if (!amount || !title) return;
       const dv = card.querySelector(".p-date").value;

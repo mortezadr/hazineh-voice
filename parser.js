@@ -618,7 +618,7 @@
   // ظهر گذاشته می‌شود تا اختلاف ساعت روز را جابه‌جا نکند.
   function restoredEntry(r) {
     if (!r || r.id == null || !String(r.title || "").trim()) return null;
-    var amount = Math.round(Number(r.amount) || 0);
+    var amount = parseAmountInput(r.amount);
     var m = String(r.dateISO || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!amount || !m) return null;
     var ts = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
@@ -665,7 +665,28 @@
     return { items: out, added: added, skipped: skipped };
   }
 
-  var api = { jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  /* ---------- قالب‌بندی مبلغ (جداکنندهٔ هزارگان) ---------- */
+  var FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+  function formatAmountFa(n) {
+    var v = Math.round(Number(n) || 0);
+    var neg = v < 0; v = Math.abs(v);
+    var digits = String(v), out = "";
+    while (digits.length > 3) { out = "٬" + digits.slice(-3) + out; digits = digits.slice(0, -3); }
+    out = digits + out;
+    out = out.replace(/[0-9]/g, function (d) { return FA_DIGITS[+d]; });
+    return (neg ? "−" : "") + out;
+  }
+  // «۱٬۲۳۴٬۵۶۷» / «1,234,567» / ارقام عربی -> عدد؛ خالی یا نامعتبر -> 0
+  function parseAmountInput(str) {
+    if (typeof str === "number") return Math.round(str) || 0;
+    var t = String(str == null ? "" : str)
+      .replace(/[۰-۹]/g, function (d) { return FA_DIGITS.indexOf(d); })
+      .replace(/[٠-٩]/g, function (d) { return "٠١٢٣٤٥٦٧٨٩".indexOf(d); })
+      .replace(/[^0-9]/g, "");
+    return t ? parseInt(t, 10) : 0;
+  }
+
+  var api = { formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
