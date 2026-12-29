@@ -125,7 +125,7 @@ function renderList() {
     if (day !== lastDay) { html += `<div class="day-head">${day}</div>`; lastDay = day; }
     const inc = entryType(e) === "income";
     html += `<div class="expense${inc ? " income" : ""}"><span class="e-title">${escapeHtml(e.title)}</span>` +
-      `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` + cardChipHtml(e) +
+      `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
       `<span class="e-amount">${inc ? "+" : ""}${faNum(e.amount)} تومان</span>` +
       `<button class="e-edit" data-edit="${e.id}" title="ویرایش">✎</button>` +
       `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>` +
