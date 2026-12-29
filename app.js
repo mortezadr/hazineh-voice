@@ -279,7 +279,8 @@ async function syncToSheet(manual) {
       ` (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
       (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
       (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : "") +
-      (data.typeColumnAdded ? " ستون «نوع» هم به انتهای شیت اضافه شد." : ""));
+      (data.typeColumnAdded ? " ستون «نوع» هم به انتهای شیت اضافه شد." : "") +
+      (data.typeColumnWritable === false ? " ستون نوع در جدول قابل نوشتن نبود؛ درآمدها با پیشوند «درآمد:» در عنوان مشخص شدن." : ""));
     return true;
   } catch (err) {
     sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");
@@ -315,12 +316,12 @@ function autoSyncSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 16)
+        if (data.version >= 17)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۱۶) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۱۷) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");

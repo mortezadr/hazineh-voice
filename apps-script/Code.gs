@@ -21,18 +21,18 @@
 //
 // این نسخه علاوه بر ثبت هزینه و درآمد جدید، ویرایش و حذف آن‌ها را
 // هم با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
-// را خودکار تعمیر می‌کند. ستون «نوع» (هزینه/درآمد) خودکار به
-// انتهای شیت‌های قبلی اضافه می‌شود (بدون پاک‌کردن یا بازنویسی کل
-// شیت، تا در جدول‌های تایپ‌شده هم کار کند) و ردیف‌های قدیمی
-// «هزینه» حساب می‌شوند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
-// (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند؛ در جدول‌های
-// تایپ‌شدهٔ گوگل‌شیت (typed column) هم همگام‌سازی قطع نمی‌شود.
+// را خودکار تعمیر می‌کند. ستون «نوع» (هزینه/درآمد) به انتهای
+// شیت‌های قبلی اضافه می‌شود، ولی در جدول‌های تایپ‌شدهٔ گوگل‌شیت
+// (typed column) ممکن است اصلاً قابل نوشتن نباشد؛ در آن صورت
+// همگام‌سازی قطع نمی‌شود و درآمدها با پیشوند «درآمد:» در ستون
+// «عنوان» مشخص می‌شوند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
+// (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند.
 //
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 16;
+var SCRIPT_VERSION = 17;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -47,10 +47,11 @@ function jsonOut_(obj) {
 
 // نوشتن گروهی امن برای جدول‌های تایپ‌شده: جدول ممکن است بازهٔ
 // نوشتن را به پهنای خودش (مثلاً ۹ ستون) کوتاه کند و نوشتن ردیف
-// ۱۰ستونه با خطای «The number of columns in the data does not
+// پهن‌تر با خطای «The number of columns in the data does not
 // match the number of columns in the range» رد شود. در آن صورت
-// همان سلول‌ها تک‌تک با setValue نوشته می‌شوند تا ستون انتهایی
-// («نوع») هم حتماً نوشته شود. خطاهای دیگر سر جایشان پرتاب می‌شوند.
+// همان سلول‌ها تک‌تک با setValue نوشته می‌شوند. این تابع فقط
+// برای ستون‌های داخل پهنای جدول صدا زده می‌شود؛ ستون «نوع»
+// بیرون جدول جداگانه و best-effort نوشته می‌شود (writeTypeCell_).
 function safeSetValues_(sheet, startRow, startCol, values) {
   if (!values.length || !values[0].length) return;
   try {
@@ -64,6 +65,46 @@ function safeSetValues_(sheet, startRow, startCol, values) {
       for (var j = 0; j < values[i].length; j++)
         sheet.getRange(startRow + i, startCol + j).setValue(values[i][j]);
   }
+}
+
+// نوشتن ستون «نوع» همیشه best-effort است: در بعضی جدول‌های
+// تایپ‌شده هر نوشتنی روی ستون دهم (گروهی یا تکی) با همان خطای
+// تعداد ستون‌ها رد می‌شود. این خطا هرگز نباید همگام‌سازی را
+// متوقف کند؛ فقط در پاسخ گزارش می‌شود (typeColumnWritable).
+function writeTypeCell_(sheet, row, colIdx, value) {
+  try {
+    sheet.getRange(row, colIdx + 1).setValue(value);
+    return true;
+  } catch (e) { return false; }
+}
+
+// ردیف‌ها با پهنای واقعی جدول نوشته می‌شوند (bulkWidth ستون اول)،
+// نه پهنای منطقی ۱۰ستونه؛ «نوع» اگر بیرون این پهنا باشد تک‌تک و
+// best-effort نوشته می‌شود. برمی‌گرداند که ستون نوع قابل نوشتن بود
+// یا نه (اگر نوع داخل پهنا باشد، true).
+function writeRows_(sheet, startRow, rows, layout) {
+  if (!rows.length) return true;
+  var bulk = rows.map(function (r) { return r.slice(0, layout.bulkWidth); });
+  safeSetValues_(sheet, startRow, 1, bulk);
+  var typeIdx = layout.col['نوع'];
+  if (typeIdx === undefined || typeIdx < layout.bulkWidth) return true;
+  var writable = true;
+  rows.forEach(function (r, i) {
+    if (!writeTypeCell_(sheet, startRow + i, typeIdx, r[typeIdx]))
+      writable = false;
+  });
+  return writable;
+}
+
+// پیشوند درآمد در «عنوان»: وقتی ستون «نوع» در جدول قابل نوشتن
+// نیست، درآمد باید در همان ۹ ستون جدول دیده شود. برای درآمد
+// پیشوند «درآمد:» اضافه می‌شود (بدون تکرار) و برای هزینه حذف.
+var INCOME_PREFIX_ = 'درآمد: ';
+function titleForType_(title, typeText) {
+  var t = String(title || '').trim();
+  var has = t.indexOf(INCOME_PREFIX_) === 0;
+  if (typeText === 'درآمد') return has ? t : INCOME_PREFIX_ + t;
+  return has ? t.slice(INCOME_PREFIX_.length).trim() : t;
 }
 
 // تست سلامت اتصال: برنامه با GET این را صدا می‌زند.
@@ -89,6 +130,7 @@ function doPost(e) {
       var sheet = getSheet_();
       var layout = ensureLayout_(sheet); // ستون‌های گمشده + تعمیر ردیف‌های قبلی
       var col = layout.col, width = layout.width;
+      var typeColumnWritable = layout.typeColumnWritable !== false;
       // نقشه شناسه ← شماره ردیف (ستون شناسه با اسم سرستون پیدا می‌شود)
       function idRowMap_() {
         var map = {}, lr = sheet.getLastRow();
@@ -109,7 +151,7 @@ function doPost(e) {
           'ماه شمسی': sh.monthShamsi,
           'نام ماه شمسی': sh.monthNameShamsi,
           'مبلغ (تومان)': Number(x.amount) || 0,
-          'عنوان': String(x.title || ''),
+          'عنوان': titleForType_(x.title, typeText_(x.type)),
           'دسته': String(x.category || ''),
           'نوع': typeText_(x.type),
           // در ویرایش، «زمان ثبت» اصلی ردیف حفظ می‌شود.
@@ -137,7 +179,8 @@ function doPost(e) {
         var startRow = sheet.getLastRow() + 1;
         // تاریخ شمسی با ارقام فارسی نوشته می‌شود تا شیت آن را تاریخ
         // میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
-        safeSetValues_(sheet, startRow, 1, rows);
+        if (!writeRows_(sheet, startRow, rows, layout))
+          typeColumnWritable = false;
       }
 
       // ۲) ویرایش‌ها: ردیف با شناسه پیدا و بازنویسی می‌شود؛
@@ -153,11 +196,14 @@ function doPost(e) {
           if (uRow) {
             var cur = sheet.getRange(uRow, 1, 1, width).getValues()[0];
             var keep = cur[col['زمان ثبت']];
-            safeSetValues_(sheet, uRow, 1,
-              [rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''), cur)]);
+            if (!writeRows_(sheet, uRow,
+                  [rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''), cur)],
+                  layout))
+              typeColumnWritable = false;
           } else {
             var aRow = sheet.getLastRow() + 1;
-            safeSetValues_(sheet, aRow, 1, [rowFor_(ux, '', null)]);
+            if (!writeRows_(sheet, aRow, [rowFor_(ux, '', null)], layout))
+              typeColumnWritable = false;
             mapU[uid] = aRow;
           }
           updated++;
@@ -182,6 +228,7 @@ function doPost(e) {
         ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
         migrated: layout.migrated, repaired: layout.repaired,
         typeColumnAdded: !!layout.typeColumnAdded,
+        typeColumnWritable: typeColumnWritable,
         columnsAdded: layout.columnsAdded || [],
         total: Math.max(0, sheet.getLastRow() - 1)
       });
@@ -223,7 +270,8 @@ function ensureLayout_(sheet) {
     try { sheet.setFrozenRows(1); } catch (e) {}
     HEADERS.forEach(function (h, i) { col[h] = i; });
     return { migrated: 0, repaired: 0, typeColumnAdded: false,
-             columnsAdded: [], col: col, width: HEADERS.length };
+             typeColumnWritable: true, columnsAdded: [], col: col,
+             width: HEADERS.length, bulkWidth: HEADERS.length };
   }
 
   var lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -244,23 +292,40 @@ function ensureLayout_(sheet) {
     if (idx !== -1) col[h] = idx;
   });
   var missing = HEADERS.filter(function (h) { return col[h] === undefined; });
-  var typeColumnAdded = missing.indexOf('نوع') !== -1;
+  var typeColumnAdded = false;
+  var typeColumnWritable = true;
 
   // سرستون‌های گمشده به انتها اضافه می‌شوند؛ هیچ ستونی جابه‌جا یا
-  // درج نمی‌شود تا جدول تایپ‌شده به‌هم نریزد.
+  // درج نمی‌شود تا جدول تایپ‌شده به‌هم نریزد. نوشتن هر سرستون
+  // best-effort است: جدول تایپ‌شده ممکن است نوشتن ستون دهم را
+  // (حتی تکی) با خطای تعداد ستون‌ها رد کند و این نباید
+  // همگام‌سازی را متوقف کند.
   var nextCol = lastHeader + 1;
   if (missing.length) {
-    // سرستون گمشده تک‌تک نوشته می‌شود: نوشتن گروهی در سلول کنار
-    // جدول تایپ‌شده ممکن است بی‌صدا جذب جدول شود و دیده نشود.
     missing.forEach(function (h, i) {
-      sheet.getRange(1, nextCol + 1 + i).setValue(h);
       col[h] = nextCol + i;
+      try {
+        sheet.getRange(1, nextCol + 1 + i).setValue(h);
+        if (h === 'نوع') typeColumnAdded = true;
+      } catch (e) {
+        if (h === 'نوع') typeColumnWritable = false;
+      }
     });
     try {
       sheet.getRange(1, nextCol + 1, 1, missing.length).setFontWeight('bold');
     } catch (e) {}
   }
   var width = Math.max(lastCol, nextCol + missing.length, HEADERS.length);
+  // پهنای واقعی جدول از سرستون‌های خوانا (بدون «نوع») به دست
+  // می‌آید: در جدول ۹ستونه کاربر، نوشتن گروهی فقط ۹ ستون اول
+  // است و «نوع» (ستون دهم) جدا و best-effort نوشته می‌شود تا
+  // هیچ‌وقت دادهٔ ۱۰ستونه به بازهٔ ۹ستونه فرستاده نشود.
+  var bulkWidth = 0;
+  HEADERS.forEach(function (h) {
+    if (h !== 'نوع' && col[h] !== undefined)
+      bulkWidth = Math.max(bulkWidth, col[h] + 1);
+  });
+  if (!bulkWidth) bulkWidth = width;
 
   var dataRange = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, width) : null;
   var data = dataRange ? dataRange.getValues() : [];
@@ -278,12 +343,14 @@ function ensureLayout_(sheet) {
   }
 
   var migrated = 0, repaired = 0;
+  var typeOnlyFilled = 0, typeOnlyFixed = 0;
   data.forEach(function (row, rowIdx) {
     while (row.length < width) row.push('');
     var isEmpty = row.every(function (v) { return v === '' || v == null; });
     if (isEmpty) return;
     var disp = (display && display[rowIdx]) || [];
     var filled = false, fixed = false;
+    var typeFilled = false, typeFixed = false;
 
     // ردیف جابه‌جاشدهٔ نسخهٔ قبلی: «هزینه/درآمد» زیر سرستون
     // «زمان ثبت» نوشته شده و ساعت ثبت در ستون بی‌سرستون بعدی است.
@@ -346,17 +413,32 @@ function ensureLayout_(sheet) {
     }
 
     // ستون «نوع»: فقط «هزینه» یا «درآمد» معتبر است؛ ردیف‌های
-    // قدیمی (خالی) هزینه حساب می‌شوند.
+    // قدیمی (خالی) هزینه حساب می‌شوند. اگر نوشتن ستون نوع در
+    // جدول ممکن نباشد، این پرکردن هر بار تکرار می‌شود ولی نباید
+    // «مهاجرت/تعمیر» شمرده شود (پایین، بعد از نوشتن، اصلاح می‌شود).
     var typeCell = row[col['نوع']];
-    if (typeCell !== 'هزینه' && typeCell !== 'درآمد') {
-      if (typeCell !== '' && typeCell != null) fixed = true; else filled = true;
+    var rowType = (typeCell === 'هزینه' || typeCell === 'درآمد') ? typeCell : null;
+    if (!rowType) {
       // ردیف درآمدیِ قبل از ستون «نوع» (مثل حقوق و پاداش) از روی
       // دسته‌اش شناخته می‌شود تا اشتباهی «هزینه» نشود.
       var incomeCats = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
         'اجاره دریافتی', 'کار جانبی', 'سایر درآمد'];
-      setCell_(row, 'نوع',
+      rowType =
         incomeCats.indexOf(String(row[col['دسته']] || '').trim()) !== -1
-          ? 'درآمد' : 'هزینه');
+          ? 'درآمد' : 'هزینه';
+      setCell_(row, 'نوع', rowType);
+      if (typeCell !== '' && typeCell != null) typeFixed = true;
+      else typeFilled = true;
+    }
+    // درآمد باید در همان ستون‌های جدول هم دیده شود: پیشوند
+    // «درآمد:» در عنوان (اگر ستون نوع قابل نوشتن نباشد، تنها
+    // نشانهٔ درآمد در شیت همین است).
+    if (rowType === 'درآمد') {
+      var titled = titleForType_(row[col['عنوان']], 'درآمد');
+      if (titled !== String(row[col['عنوان']] || '')) {
+        setCell_(row, 'عنوان', titled);
+        filled = true;
+      }
     }
 
     // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
@@ -372,27 +454,42 @@ function ensureLayout_(sheet) {
     }
 
     if (filled) migrated++;
+    else if (typeFilled) typeOnlyFilled++;
     if (fixed) repaired++;
+    else if (typeFixed) typeOnlyFixed++;
   });
 
-  // فقط ستون‌های تغییرکرده نوشته می‌شوند، نه کل جدول. ستون‌های
-  // بیرون پهنای جدول تایپ‌شده (مثل «نوع» در ستون دهم) تک‌تک
-  // نوشته می‌شوند تا نوشتن گروهی جذب جدول نشود.
+  // فقط ستون‌های تغییرکرده نوشته می‌شوند، نه کل جدول. نوشتن هر
+  // ستون جدا و داخل try/catch است تا ردشدن یک ستون (مخصوصاً
+  // «نوع» بیرون جدول) بقیه و کل همگام‌سازی را متوقف نکند.
   Object.keys(changedCols).forEach(function (c) {
     var idx = Number(c);
-    if (idx >= 9) {
+    if (idx === col['نوع'] && idx >= bulkWidth) {
       data.forEach(function (row, i) {
-        sheet.getRange(2 + i, idx + 1).setValue(row[idx]);
+        if (!writeTypeCell_(sheet, 2 + i, idx, row[idx]))
+          typeColumnWritable = false;
       });
     } else {
-      safeSetValues_(sheet, 2, idx + 1,
-        data.map(function (row) { return [row[idx]]; }));
+      try {
+        safeSetValues_(sheet, 2, idx + 1,
+          data.map(function (row) { return [row[idx]]; }));
+      } catch (e) {
+        if (idx === col['نوع']) typeColumnWritable = false;
+      }
     }
   });
+  // اگر ستون نوع نوشته نشد، پرکردنش «مهاجرت/تعمیر» حساب نمی‌شود
+  // تا هر همگام‌سازی گزارش تکراری ندهد.
+  if (typeColumnWritable) {
+    migrated += typeOnlyFilled;
+    repaired += typeOnlyFixed;
+  }
 
   return { migrated: migrated, repaired: repaired,
-           typeColumnAdded: typeColumnAdded, columnsAdded: missing,
-           col: col, width: width };
+           typeColumnAdded: typeColumnAdded,
+           typeColumnWritable: typeColumnWritable,
+           columnsAdded: missing, col: col, width: width,
+           bulkWidth: bulkWidth };
 }
 
 // نوع ردیف: فقط «درآمد» درآمد است؛ بقیه (از جمله ردیف‌های قدیمی
