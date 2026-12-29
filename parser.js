@@ -55,6 +55,115 @@
     if (!c) return "سایر";
     return OLD_CATEGORY_MAP[c] || c;
   }
+
+  /* ---------- دسته‌بندی‌های قابل سفارشی‌سازی ---------- */
+  var MAX_CATEGORIES = 40;
+  var CAT_PALETTE = ["#0f766e","#ea580c","#2563eb","#b45309","#d97706","#0891b2",
+    "#7c3aed","#dc2626","#db2777","#4f46e5","#c026d3","#0284c7","#16a34a","#9333ea"];
+  function cleanCategoryName(c) {
+    c = String(c == null ? "" : c).replace(/ي/g, "ی").replace(/ك/g, "ک")
+      .replace(/\s+/g, " ").trim();
+    if (!c || c.length > 30 || /[()：:]/.test(c)) return "";
+    return c;
+  }
+  function categoryFallback(type) { return type === "income" ? "سایر درآمد" : "سایر"; }
+  function defaultCategoryMeta(type) {
+    return (type === "income" ? INCOME_CATEGORY_META : CATEGORY_META)
+      .map(function (m) { return { name: m.name, icon: m.icon, color: m.color }; });
+  }
+  // فهرست دسته‌ها: [{name,icon,color}]؛ ورودی نامعتبر -> پیش‌فرض‌ها.
+  // «سایر»/«سایر درآمد» همیشه هست و آخر فهرست می‌نشیند.
+  function normalizeCategoryList(list, type) {
+    var fallback = categoryFallback(type);
+    if (!Array.isArray(list)) return defaultCategoryMeta(type);
+    var defaults = {};
+    defaultCategoryMeta(type).forEach(function (m) { defaults[m.name] = m; });
+    var out = [], seen = {};
+    list.forEach(function (item) {
+      var raw = typeof item === "string" ? { name: item } : (item || {});
+      var name = cleanCategoryName(normalizeCategory(raw.name));
+      if (!name || seen[name] || out.length >= MAX_CATEGORIES) return;
+      seen[name] = true;
+      var d = defaults[name] || {};
+      out.push({ name: name,
+        icon: String(raw.icon || d.icon || "🏷️").slice(0, 8),
+        color: /^#[0-9a-fA-F]{6}$/.test(raw.color || "") ? raw.color
+          : (d.color || CAT_PALETTE[out.length % CAT_PALETTE.length]) });
+    });
+    if (!seen[fallback]) {
+      var fd = defaults[fallback];
+      out.push({ name: fallback, icon: fd.icon, color: fd.color });
+    }
+    out.sort(function (a, b) {
+      return (a.name === fallback) - (b.name === fallback);
+    });
+    return out;
+  }
+  function categoryNames(list, type) {
+    return normalizeCategoryList(list, type).map(function (m) { return m.name; });
+  }
+  function addCategory(list, type, name, icon) {
+    var cats = normalizeCategoryList(list, type), n = cleanCategoryName(name);
+    if (!n) return { categories: cats, error: "نام دسته معتبر نیست." };
+    if (cats.some(function (m) { return m.name === n; }))
+      return { categories: cats, error: "این دسته از قبل هست." };
+    if (cats.length >= MAX_CATEGORIES)
+      return { categories: cats, error: "حداکثر " + MAX_CATEGORIES + " دسته می‌شود داشت." };
+    var item = { name: n, icon: String(icon || "🏷️").slice(0, 8),
+      color: CAT_PALETTE[cats.length % CAT_PALETTE.length] };
+    var fb = cats.pop(); // سایر همیشه آخر
+    return { categories: cats.concat([item, fb]), error: "" };
+  }
+  function renameCategory(list, type, oldName, newName, icon) {
+    var cats = normalizeCategoryList(list, type);
+    var o = cleanCategoryName(normalizeCategory(oldName)), n = cleanCategoryName(newName);
+    var idx = cats.findIndex(function (m) { return m.name === o; });
+    if (idx === -1) return { categories: cats, error: "این دسته پیدا نشد." };
+    if (o === categoryFallback(type))
+      return { categories: cats, error: "دستهٔ «" + o + "» را نمی‌شود تغییر نام داد." };
+    if (!n) return { categories: cats, error: "نام دسته معتبر نیست." };
+    if (n !== o && cats.some(function (m) { return m.name === n; }))
+      return { categories: cats, error: "این دسته از قبل هست." };
+    cats[idx] = { name: n, icon: String(icon || cats[idx].icon).slice(0, 8),
+      color: cats[idx].color };
+    return { categories: cats, error: "" };
+  }
+  function removeCategory(list, type, name) {
+    var cats = normalizeCategoryList(list, type);
+    var n = cleanCategoryName(normalizeCategory(name));
+    if (n === categoryFallback(type))
+      return { categories: cats, error: "دستهٔ «" + n + "» را نمی‌شود حذف کرد." };
+    return { categories: cats.filter(function (m) { return m.name !== n; }), error: "" };
+  }
+  // تغییر نام/حذف دسته روی موردهای همان نوع (هزینه ثابت = هزینه).
+  // حذف: موردها به «سایر»/«سایر درآمد» می‌روند.
+  function applyCategoryChange(entries, type, oldName, newName) {
+    var o = cleanCategoryName(normalizeCategory(oldName));
+    var n = cleanCategoryName(newName) || categoryFallback(type), changed = [];
+    var out = (entries || []).map(function (e) {
+      if (!e || entryType(e) !== type) return e;
+      if (cleanCategoryName(normalizeCategory(e.category)) !== o) return e;
+      var copy = Object.assign({}, e, { category: n });
+      if (copy.id != null) changed.push(String(copy.id));
+      return copy;
+    });
+    return { entries: out, changedIds: changed };
+  }
+  // نام دستهٔ سفارشی در متن: طولانی‌ترین تطابق توکنی برنده است.
+  function matchCategoryName(text, list, type) {
+    var tt = tokenize(text), best = null;
+    normalizeCategoryList(list, type).forEach(function (m) {
+      if (m.name === categoryFallback(type)) return;
+      var kt = tokenize(m.name);
+      for (var i = 0; i + kt.length <= tt.length; i++) {
+        var ok = true;
+        for (var j = 0; j < kt.length; j++)
+          if (tt[i + j] !== kt[j]) { ok = false; break; }
+        if (ok && (!best || kt.length > best.len)) best = { name: m.name, len: kt.length };
+      }
+    });
+    return best ? best.name : null;
+  }
   var INCOME_CATEGORY_META = [
     { name: "حقوق", icon: "💼", color: "#0f766e" },
     { name: "هدیه و پاداش", icon: "🎁", color: "#f43f5e" },
@@ -93,8 +202,12 @@
     }
     return null;
   }
-  function guessIncomeCategory(text) {
-    return matchKeys(text, INCOME_KEYS) || "سایر درآمد";
+  function guessIncomeCategory(text, categories) {
+    // دستهٔ سفارشیِ نام‌برده‌شده بر تشخیص کلیدواژه‌ای مقدم است.
+    var custom = categories ? matchCategoryName(text, categories, "income") : null;
+    var defaults = INCOME_CATEGORIES;
+    if (custom && defaults.indexOf(custom) === -1) return custom;
+    return matchKeys(text, INCOME_KEYS) || custom || "سایر درآمد";
   }
   function isIncomeContext(text) {
     return !!matchKeys(text, [["income", INCOME_TRIGGERS]]);
@@ -187,10 +300,12 @@
     return out.join(" ").trim();
   }
 
-  function guessCategory(title) {
+  function guessCategory(title, categories) {
     // Token-sequence match (not raw substring: «رستوران» must not hit «تور»);
     // a title token may carry a suffix («بنزینم») for keywords of 4+ chars.
-    return matchKeys(title, CAT_KEYS) || "سایر";
+    var custom = categories ? matchCategoryName(title, categories, "expense") : null;
+    if (custom && CATEGORIES.indexOf(custom) === -1) return custom;
+    return matchKeys(title, CAT_KEYS) || custom || "سایر";
   }
 
   /* ---------- کارت بانکی (قابل سفارشی‌سازی) ---------- */
@@ -319,7 +434,7 @@
     return c ? { title: m[1].trim(), card: c } : { title: t, card: "" };
   }
 
-  function parseExpenses(text, now, cards) {
+  function parseExpenses(text, now, cards, categories) {
     var allTokens = tokenize(text);
     var nowDate = now instanceof Date && isFinite(now) ? now : new Date();
     // عبارت‌های تاریخ («سوم دی‌ماه هزار و چهارصد و پنج»، «دیروز») اول
@@ -362,10 +477,13 @@
       // Income context = this amount's own words (pre-title + its post
       // segment after the next expense's title was split off).
       var context = (preTitle + " " + post.join(" ")).trim();
-      var income = isIncomeContext(context);
+      var income = isIncomeContext(context) ||
+        // دستهٔ درآمدی سفارشی + «گرفتم/واریز» = درآمد («ارث گرفتم»)
+        (!!categories && !!matchCategoryName(context, categories.income, "income") &&
+         /(گرفتم|واریز|درآمد|دریافتی)/.test(context));
       var item;
       if (income) {
-        var incCat = guessIncomeCategory(context);
+        var incCat = guessIncomeCategory(context, categories && categories.income);
         if (!title) {
           title = incCat === "حقوق" ? "حقوق" :
             incCat === "هدیه و پاداش" ? "پاداش" :
@@ -374,7 +492,7 @@
         item = { amount: amt.value, title: title, category: incCat, type: "income" };
       } else {
         if (!title) title = "هزینه";
-        item = { amount: amt.value, title: title, category: guessCategory(title), type: "expense" };
+        item = { amount: amt.value, title: title, category: guessCategory(title, categories && categories.expense), type: "expense" };
       }
       // نزدیک‌ترین عبارت تاریخ به این مبلغ؛ یک تاریخ برای همهٔ مبالغ جمله.
       if (dates.length) {
@@ -800,10 +918,14 @@
       if (byId[e.id]) { skipped++; return; }
       byId[e.id] = true; out.push(e); added++;
     });
-    var foundCards = [];
+    var foundCards = [], foundCats = { expense: [], income: [] };
     out.forEach(function (e) { var c = cleanCardName(e.card);
-      if (c && foundCards.indexOf(c) === -1) foundCards.push(c); });
-    return { entries: out, added: added, skipped: skipped, restoredIds: restoredIds, cards: foundCards };
+      if (c && foundCards.indexOf(c) === -1) foundCards.push(c);
+      var cn = cleanCategoryName(normalizeCategory(e.category));
+      var bucket = foundCats[entryType(e)];
+      if (cn && bucket.indexOf(cn) === -1) bucket.push(cn); });
+    return { entries: out, added: added, skipped: skipped, restoredIds: restoredIds,
+      cards: foundCards, categories: foundCats };
   }
   function mergeRestoredFixed(local, restored) {
     var byId = {}, out = [];
@@ -825,10 +947,13 @@
       out.push(item);
       added++;
     });
-    var foundCardsF = [];
+    var foundCardsF = [], foundCatsF = [];
     out.forEach(function (f) { var c = cleanCardName(f.card);
-      if (c && foundCardsF.indexOf(c) === -1) foundCardsF.push(c); });
-    return { items: out, added: added, skipped: skipped, cards: foundCardsF };
+      if (c && foundCardsF.indexOf(c) === -1) foundCardsF.push(c);
+      var cn = cleanCategoryName(normalizeCategory(f.category));
+      if (cn && foundCatsF.indexOf(cn) === -1) foundCatsF.push(cn); });
+    return { items: out, added: added, skipped: skipped, cards: foundCardsF,
+      categories: foundCatsF };
   }
 
   /* ---------- قالب‌بندی مبلغ (جداکنندهٔ هزارگان) ---------- */
@@ -852,7 +977,7 @@
     return t ? parseInt(t, 10) : 0;
   }
 
-  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { CARDS: CARDS, MAX_CARDS: MAX_CARDS, cleanCardName: cleanCardName, normalizeCards: normalizeCards, normalizeCard: normalizeCard, addCard: addCard, renameCard: renameCard, removeCard: removeCard, applyCardChange: applyCardChange, extractCards: extractCards, sheetTitle: sheetTitle, parseSheetTitle: parseSheetTitle, formatAmountFa: formatAmountFa, parseAmountInput: parseAmountInput, jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, MAX_CATEGORIES: MAX_CATEGORIES, cleanCategoryName: cleanCategoryName, normalizeCategoryList: normalizeCategoryList, categoryNames: categoryNames, addCategory: addCategory, renameCategory: renameCategory, removeCategory: removeCategory, applyCategoryChange: applyCategoryChange, matchCategoryName: matchCategoryName, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -226,3 +226,12 @@ footer a{color:var(--teal-700)}
 .compact-form input{margin-bottom:8px}
 
 .settings-badge{display:inline-block;vertical-align:middle;margin-inline-start:8px;padding:2px 9px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:700}
+.settings-panel-categories{background:linear-gradient(180deg,#f5f3ff,#fdfcff);border-color:#ddd6fe}
+.settings-panel-categories .settings-sub{color:#4c1d95}
+.settings-panel-categories .settings-sub-icon{background:#ede9fe;border:1px solid #ddd6fe}
+.settings-panel-categories #categories-list .expense{border-bottom-color:rgba(124,58,237,.13)}
+.cat-type-toggle{display:flex;gap:7px;margin-bottom:10px}
+.cat-icon-picker{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.cat-icon-choice{font:inherit;font-size:19px;line-height:1;padding:7px 9px;border-radius:12px;
+  border:1.5px solid var(--line,#e2e8f0);background:rgba(255,255,255,.9);cursor:pointer}
+.cat-icon-choice.selected{border-color:#7c3aed;background:#ede9fe;box-shadow:0 0 0 2px rgba(124,58,237,.18)}

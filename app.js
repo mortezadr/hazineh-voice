@@ -11,21 +11,41 @@ function bindAmountInput(el) {
     el.value = v ? faNum(v) : "";
   });
 }
-const CATEGORIES = window.HazinehParser.CATEGORIES;
-const INCOME_CATEGORIES = window.HazinehParser.INCOME_CATEGORIES;
-const CAT_META = window.HazinehParser.CATEGORY_META;
-const ALL_CAT_META = CAT_META.concat(window.HazinehParser.INCOME_CATEGORY_META);
-const entryType = e => window.HazinehParser.entryType(e);
-const catIcon = c => (ALL_CAT_META.find(m => m.name === window.HazinehParser.normalizeCategory(c)) || {}).icon || "📦";
-const catLabel = c => catIcon(c) + " " + window.HazinehParser.normalizeCategory(c);
-const catOptions = (sel, type) => (type === "income" ? INCOME_CATEGORIES : CATEGORIES)
-  .map(c => `<option value="${c}" ${c === sel ? "selected" : ""}>${catIcon(c)} ${c}</option>`).join("");
+/* ---------- دسته‌بندی‌ها (قابل سفارشی‌سازی) ---------- */
+const P_ = window.HazinehParser;
+const CATS_KEY = "hazineh-categories-v1";
+const loadCategories = () => {
+  try { const v = JSON.parse(localStorage.getItem(CATS_KEY)) || {};
+    return { expense: P_.normalizeCategoryList(v.expense, "expense"),
+             income: P_.normalizeCategoryList(v.income, "income") }; }
+  catch { return { expense: P_.normalizeCategoryList(null, "expense"),
+                   income: P_.normalizeCategoryList(null, "income") }; }
+};
+let categoriesList = loadCategories();
+const saveCategories = () => { try { localStorage.setItem(CATS_KEY, JSON.stringify(categoriesList)); } catch {} };
+const CATEGORIES = () => categoriesList.expense.map(m => m.name);
+const INCOME_CATEGORIES = () => categoriesList.income.map(m => m.name);
+const entryType = e => P_.entryType(e);
+const catMeta = (c, type) => {
+  const name = P_.normalizeCategory(c);
+  const pools = type ? [categoriesList[type]] : [categoriesList.expense, categoriesList.income];
+  for (const pool of pools) { const m = pool.find(x => x.name === name); if (m) return m; }
+  return { name, icon: "📦", color: "#64748b" };
+};
+const catIcon = (c, type) => catMeta(c, type).icon || "📦";
+const catLabel = (c, type) => catIcon(c, type) + " " + P_.normalizeCategory(c);
+const catOptions = (sel, type) => {
+  const list = categoriesList[type === "income" ? "income" : "expense"].slice();
+  const selName = P_.normalizeCategory(sel);
+  if (selName && !list.some(m => m.name === selName))
+    list.splice(list.length - 1, 0, { name: selName, icon: "📦", color: "#64748b" });
+  return list.map(m => `<option value="${escapeHtml(m.name)}" ${m.name === selName ? "selected" : ""}>${m.icon} ${escapeHtml(m.name)}</option>`).join("");
+};
 const typeOptions = sel =>
   `<option value="expense" ${sel !== "income" ? "selected" : ""}>💸 هزینه</option>` +
   `<option value="income" ${sel === "income" ? "selected" : ""}>💰 درآمد</option>`;
 
 /* ---------- کارت‌های بانکی (قابل سفارشی‌سازی) ---------- */
-const P_ = window.HazinehParser;
 const CARDS_KEY = "hazineh-cards-v1";
 const loadCards = () => { try { const v = JSON.parse(localStorage.getItem(CARDS_KEY));
   return Array.isArray(v) ? P_.normalizeCards(v) : P_.CARDS.slice(); }
@@ -157,7 +177,7 @@ function showEditForm(id) {
   slot.querySelector(".ed-type").onchange = ev => {
     const t = ev.target.value;
     slot.querySelector(".ed-category").innerHTML =
-      catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+      catOptions(t === "income" ? INCOME_CATEGORIES()[0] : CATEGORIES()[0], t);
   };
   slot.querySelector(".ed-cancel").onclick = () => { slot.innerHTML = ""; };
   slot.querySelector(".ed-save").onclick = () => {
@@ -182,7 +202,6 @@ function showEditForm(id) {
 }
 
 /* ---------- monthly report (Shamsi) ---------- */
-const CAT_COLORS = Object.fromEntries(CAT_META.map(m => [m.name, m.color]));
 const faPct = n => Number(n.toFixed(1)).toLocaleString("fa-IR") + "٪";
 const currentShamsi = () => { const d = new Date();
   return window.HazinehParser.gregorianToJalali(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
@@ -215,7 +234,7 @@ function renderReport() {
     <div class="cat-row">
       <div class="cat-head"><span>${escapeHtml(catLabel(c.category))}</span>
       <span class="c-amount">${faNum(c.total)} تومان · ${faPct(c.percent)}</span></div>
-      <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${CAT_COLORS[c.category] || "#64748b"}"></div></div>
+      <div class="cat-bar"><div class="cat-fill" style="width:${Math.max(c.percent, 2)}%;background:${catMeta(c.category, "expense").color || "#64748b"}"></div></div>
     </div>`).join("");
   const top = r.top.map((e, i) => `<div class="expense"><span class="e-title">${faNum(i + 1)}. ${escapeHtml(e.title)}</span>` +
     `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` + cardChipHtml(e) +
@@ -240,10 +259,10 @@ const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<":
 
 /* ---------- manual add + export ---------- */
 $("m-type").innerHTML = typeOptions("expense");
-$("m-category").innerHTML = catOptions(CATEGORIES[0], "expense");
+$("m-category").innerHTML = catOptions(CATEGORIES()[0], "expense");
 $("m-type").onchange = ev => {
   const t = ev.target.value;
-  $("m-category").innerHTML = catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+  $("m-category").innerHTML = catOptions(t === "income" ? INCOME_CATEGORIES()[0] : CATEGORIES()[0], t);
   $("m-submit").textContent = t === "income" ? "ثبت درآمد" : "ثبت هزینه";
 };
 bindAmountInput($("m-amount"));
@@ -356,13 +375,13 @@ function payFixed(id) {
 function resetFixedForm() {
   editingFixedId = null;
   $("f-title").value = ""; $("f-amount").value = ""; $("f-due").value = "";
-  $("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+  $("f-category").innerHTML = catOptions(CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0], "expense");
   $("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
   bindCardChips($("f-card").querySelector(".card-chips"));
   $("f-submit").textContent = "افزودن هزینه ثابت";
   $("f-cancel").hidden = true;
 }
-$("f-category").innerHTML = catOptions("اقساط و وام", "expense");
+$("f-category").innerHTML = catOptions(CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0], "expense");
 $("f-card").innerHTML = cardChipsHtml(loadLastCard(), "f-card-chips");
 bindCardChips($("f-card").querySelector(".card-chips"));
 $("f-cancel").onclick = resetFixedForm;
@@ -473,6 +492,123 @@ function changeCard(oldName, newName) {
   });
 })();
 
+/* ---------- مدیریت دسته‌بندی‌ها (افزودن/تغییر نام/حذف) ---------- */
+let catManageType = "expense";
+let editingCategoryName = null;
+let selectedCatIcon = "🏷️";
+const CAT_ICON_CHOICES = ["🏷️","🛒","🍽️","🚕","⛽","🧾","📱","🏠","🩺","💊","👕","📚",
+  "🎬","✈️","🎁","🏦","🛡️","🛋️","🧴","🏋️","👨‍👩‍👧","🔁","💼","📈","💻","🐶","🐱","🎮","⚽","🎵","💄","🧸","🚗","💡","❤️","⭐","📦"];
+const categoriesStatus = msg => { const el = $("categories-status"); if (el) el.textContent = msg; };
+function ensureCategoriesFromData() {
+  const add = (name, type) => {
+    const n = P_.cleanCategoryName(P_.normalizeCategory(name));
+    const list = categoriesList[type];
+    if (n && !list.some(m => m.name === n) && list.length < P_.MAX_CATEGORIES) {
+      const fb = list.pop();
+      list.push({ name: n, icon: "🏷️", color: "#64748b" }, fb);
+    }
+  };
+  expenses.forEach(e => add(e.category, entryType(e)));
+  fixedItems.forEach(f => add(f.category, "expense"));
+}
+function refreshCategorySelectors() {
+  const m = $("m-category"), f = $("f-category");
+  if (m) { const t = $("m-type").value;
+    m.innerHTML = catOptions(m.value || (t === "income" ? INCOME_CATEGORIES()[0] : CATEGORIES()[0]), t); }
+  if (f && !editingFixedId)
+    f.innerHTML = catOptions(f.value || (CATEGORIES().includes("اقساط و وام") ? "اقساط و وام" : CATEGORIES()[0]), "expense");
+}
+function renderCatIconPicker() {
+  const box = $("category-icons"); if (!box) return;
+  box.innerHTML = CAT_ICON_CHOICES.map(ic =>
+    `<button type="button" class="cat-icon-choice${ic === selectedCatIcon ? " selected" : ""}" data-icon="${ic}" aria-label="آیکون ${ic}">${ic}</button>`).join("");
+  box.querySelectorAll("[data-icon]").forEach(b => b.onclick = () => {
+    selectedCatIcon = b.dataset.icon; renderCatIconPicker();
+  });
+}
+function renderCategoriesSettings() {
+  const box = $("categories-list"); if (!box) return;
+  document.querySelectorAll("[data-cat-type]").forEach(b =>
+    b.classList.toggle("selected", b.dataset.catType === catManageType));
+  const fallback = catManageType === "income" ? "سایر درآمد" : "سایر";
+  box.innerHTML = categoriesList[catManageType].map(m => `
+    <div class="expense"><span class="e-title">${m.icon} ${escapeHtml(m.name)}</span>
+    ${m.name === fallback ? `<span class="e-cat">پیش‌فرض</span>` :
+      `<button class="e-edit" data-kedit="${escapeHtml(m.name)}" title="تغییر نام دسته">✎</button>
+       <button class="e-del" data-kdel="${escapeHtml(m.name)}" title="حذف دسته">🗑️</button>`}
+    </div>`).join("");
+  box.querySelectorAll("[data-kedit]").forEach(b => b.onclick = () => {
+    editingCategoryName = b.dataset.kedit;
+    $("category-name").value = editingCategoryName;
+    selectedCatIcon = catMeta(editingCategoryName, catManageType).icon;
+    renderCatIconPicker();
+    $("category-submit").textContent = "ذخیره نام جدید";
+    $("category-cancel").hidden = false;
+    $("category-name").focus();
+  });
+  box.querySelectorAll("[data-kdel]").forEach(b => b.onclick = () => {
+    const name = b.dataset.kdel;
+    if (!confirm(`دستهٔ «${name}» حذف بشه؟\nموردهای این دسته به «${fallback}» منتقل می‌شن.`)) return;
+    changeCategory(name, "");
+  });
+  renderCatIconPicker();
+}
+function resetCategoryForm() {
+  editingCategoryName = null;
+  $("category-name").value = "";
+  selectedCatIcon = "🏷️";
+  $("category-submit").textContent = "افزودن دسته";
+  $("category-cancel").hidden = true;
+  renderCatIconPicker();
+}
+// تغییر نام (newName) یا حذف (newName خالی) روی موردها و هزینه‌های
+// ثابت اعمال و برای موردهای همگام‌شده در صف ویرایش شیت گذاشته می‌شود.
+function changeCategory(oldName, newName) {
+  const P = P_, type = catManageType;
+  const res = newName
+    ? P.renameCategory(categoriesList[type], type, oldName, newName, selectedCatIcon)
+    : P.removeCategory(categoriesList[type], type, oldName);
+  if (res.error) { categoriesStatus("⚠️ " + res.error); return false; }
+  categoriesList[type] = res.categories; saveCategories();
+  const applied = P.applyCategoryChange(expenses, type, oldName, newName);
+  expenses = applied.entries; saveExpenses(expenses);
+  let q = loadPending();
+  applied.changedIds.forEach(id => { q = P.queueAfterEdit(q, id, wasSynced(id)); });
+  savePending(q);
+  if (type === "expense") {
+    fixedItems = P.applyCategoryChange(fixedItems, "expense", oldName, newName).entries;
+    saveFixed(fixedItems);
+  }
+  backupDirty = true;
+  resetCategoryForm(); renderCategoriesSettings(); refreshCategorySelectors(); renderList();
+  categoriesStatus(newName
+    ? `✅ نام دسته شد «${newName}» و روی همهٔ موردها اعمال شد.`
+    : `✅ دستهٔ «${oldName}» حذف شد؛ موردهایش به «${type === "income" ? "سایر درآمد" : "سایر"}» رفتن.`);
+  autoSyncSheet();
+  return true;
+}
+(function initCategoriesSettings() {
+  ensureCategoriesFromData(); saveCategories();
+  renderCategoriesSettings(); refreshCategorySelectors();
+  document.querySelectorAll("[data-cat-type]").forEach(b => b.onclick = () => {
+    catManageType = b.dataset.catType;
+    resetCategoryForm(); renderCategoriesSettings();
+  });
+  $("category-cancel").onclick = resetCategoryForm;
+  $("category-form").addEventListener("submit", ev => {
+    ev.preventDefault();
+    const name = $("category-name").value.trim();
+    if (editingCategoryName) { changeCategory(editingCategoryName, name); return; }
+    const res = P_.addCategory(categoriesList[catManageType], catManageType, name, selectedCatIcon);
+    if (res.error) { categoriesStatus("⚠️ " + res.error); return; }
+    categoriesList[catManageType] = res.categories; saveCategories(); backupDirty = true;
+    const added = name;
+    resetCategoryForm(); renderCategoriesSettings(); refreshCategorySelectors();
+    categoriesStatus(`✅ دستهٔ «${added}» اضافه شد؛ با صدا هم اگه اسمش رو بگی تشخیص داده می‌شه.`);
+    autoSyncSheet();
+  });
+})();
+
 /* ---------- Google Sheets sync (Apps Script Web App) ---------- */
 const SHEET_CFG_KEY = "hazineh-sheet-config-v1";
 const SYNCED_KEY = "hazineh-sheet-synced-v1";
@@ -529,6 +665,7 @@ async function syncToSheet(manual) {
         // پشتیبان هزینه‌های ثابت؛ اسکریپت در برگهٔ جداگانه نگهشان
         // می‌دارد تا موقع بازیابی از شیت برگردند.
         cards: cardsList.slice(),
+        categories: { expense: categoriesList.expense, income: categoriesList.income },
         fixedExpenses: fixedItems.map(f => ({ id: f.id,
           title: window.HazinehParser.sheetTitle(f.title, f.card),
           amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
@@ -622,6 +759,16 @@ async function restoreFromSheet() {
     });
     ensureCardsFromData();
     saveCards(); renderCardsSettings(); refreshCardSelectors();
+    // دسته‌ها: پشتیبان شیت (اسکریپت ۲۱) مبناست؛ دستهٔ ناشناختهٔ
+    // موردهای بازیابی‌شده هم خودکار به فهرست اضافه می‌شود.
+    if (data.categories && typeof data.categories === "object") {
+      if (Array.isArray(data.categories.expense))
+        categoriesList.expense = P.normalizeCategoryList(data.categories.expense, "expense");
+      if (Array.isArray(data.categories.income))
+        categoriesList.income = P.normalizeCategoryList(data.categories.income, "income");
+    }
+    ensureCategoriesFromData();
+    saveCategories(); renderCategoriesSettings(); refreshCategorySelectors();
     renderList();
     sheetStatus(`♻️ بازیابی انجام شد: ${faNum(merged.added)} هزینه/درآمد` +
       (mergedFixed.added ? ` و ${faNum(mergedFixed.added)} هزینه ثابت` : "") +
@@ -659,12 +806,12 @@ async function restoreFromSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 20)
+        if (data.version >= 21)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۲۰) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۲۱) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -721,7 +868,7 @@ function showPreview(items, transcript) {
       card.querySelector(".p-type").onchange = ev => {
       const t = ev.target.value;
       card.querySelector(".p-category").innerHTML =
-        catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+        catOptions(t === "income" ? INCOME_CATEGORIES()[0] : CATEGORIES()[0], t);
       card.querySelector(".p-head").textContent =
         `✅ این ${t === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟`;
     };
@@ -880,7 +1027,7 @@ function onWorker(ev) {
     renderTranscript();
   } else if (m.type === "stopped") {
     const text = finalText();
-    showPreview(window.HazinehParser.parseExpenses(text, new Date(), cardsList), text);
+    showPreview(window.HazinehParser.parseExpenses(text, new Date(), cardsList, categoriesList), text);
   } else if (m.type === "error") {
     $("model-status").textContent = "⚠️ خطا: " + m.text;
   }

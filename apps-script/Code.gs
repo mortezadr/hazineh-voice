@@ -36,13 +36,14 @@
 // «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند.
 // نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) هم در
 // برگهٔ «کارت‌ها» پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
-// عنوان است، مثل «بنزین (کارت ملت)».
+// عنوان است، مثل «بنزین (کارت ملت)». دسته‌بندی‌های سفارشی
+// (هزینه و درآمد) هم در برگهٔ «دسته‌بندی‌ها» پشتیبان گرفته می‌شوند.
 //
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 20;
+var SCRIPT_VERSION = 21;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -52,6 +53,8 @@ var FIXED_SHEET_NAME = 'هزینه‌های ثابت';
 var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید'];
 var CARDS_SHEET_NAME = 'کارت‌ها';
 var CARDS_HEADERS = ['نام کارت'];
+var CATEGORIES_SHEET_NAME = 'دسته‌بندی‌ها';
+var CATEGORIES_HEADERS = ['نوع', 'نام دسته', 'آیکون', 'رنگ'];
 var INCOME_CATS_ = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
   'اجاره دریافتی', 'کار جانبی', 'سایر درآمد'];
 
@@ -239,6 +242,12 @@ function doPost(e) {
         try { cardsBackedUp = backupCards_(body.cards); }
         catch (e) { cardsBackedUp = null; }
       }
+      // پشتیبان دسته‌بندی‌های سفارشی؛ best-effort مثل کارت‌ها.
+      var categoriesBackedUp = null;
+      if (body.categories && typeof body.categories === 'object') {
+        try { categoriesBackedUp = backupCategories_(body.categories); }
+        catch (e) { categoriesBackedUp = null; }
+      }
 
       return jsonOut_({
         ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
@@ -246,6 +255,7 @@ function doPost(e) {
         columnsAdded: layout.columnsAdded || [],
         fixedBackedUp: fixedBackedUp,
         cardsBackedUp: cardsBackedUp,
+        categoriesBackedUp: categoriesBackedUp,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {
@@ -292,8 +302,11 @@ function restoreData_(sheet, layout) {
   try { fixed = readFixed_(); } catch (e) { fixed = []; }
   var cards = null;
   try { cards = readCards_(); } catch (e) { cards = null; }
+  var categories = null;
+  try { categories = readCategories_(); } catch (e) { categories = null; }
   return { ok: true, version: SCRIPT_VERSION, action: 'restore',
            entries: entries, fixedExpenses: fixed, cards: cards,
+           categories: categories,
            total: entries.length };
 }
 
@@ -399,6 +412,63 @@ function readCards_() {
   data.forEach(function (row) {
     var n = cleanCardName_(row[0]);
     if (n && !seen[n]) { seen[n] = true; out.push(n); }
+  });
+  return out;
+}
+
+// دسته‌بندی‌های سفارشی در برگهٔ سادهٔ «دسته‌بندی‌ها» نگه داشته
+// می‌شوند و با هر همگام‌سازی کل محتوایش جایگزین می‌شود.
+function cleanCategoryName_(c) {
+  c = String(c == null ? '' : c).replace(/ي/g, 'ی').replace(/ك/g, 'ک')
+    .replace(/\s+/g, ' ').trim();
+  if (!c || c.length > 30 || /[()：:]/.test(c)) return '';
+  return c;
+}
+function backupCategories_(obj) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CATEGORIES_SHEET_NAME);
+  if (!sheet) sheet = ss.insertSheet(CATEGORIES_SHEET_NAME);
+  var rows = [CATEGORIES_HEADERS.slice()];
+  [['expense', 'هزینه'], ['income', 'درآمد']].forEach(function (pair) {
+    var seen = {};
+    (Array.isArray(obj[pair[0]]) ? obj[pair[0]] : []).forEach(function (item) {
+      var raw = typeof item === 'string' ? { name: item } : (item || {});
+      var n = cleanCategoryName_(raw.name);
+      if (!n || seen[n] || rows.length > 80) return;
+      seen[n] = true;
+      rows.push([pair[1], n, String(raw.icon || '🏷️').slice(0, 8),
+        /^#[0-9a-fA-F]{6}$/.test(raw.color || '') ? raw.color : '#64748b']);
+    });
+  });
+  var oldLast = sheet.getLastRow();
+  sheet.getRange(1, 1, rows.length, CATEGORIES_HEADERS.length).setValues(rows);
+  if (oldLast > rows.length) {
+    var blank = [];
+    for (var i = rows.length; i < oldLast; i++) blank.push(['', '', '', '']);
+    sheet.getRange(rows.length + 1, 1, blank.length, CATEGORIES_HEADERS.length)
+      .setValues(blank);
+  }
+  try { sheet.getRange(1, 1, 1, CATEGORIES_HEADERS.length).setFontWeight('bold'); } catch (e) {}
+  try { sheet.setFrozenRows(1); } catch (e) {}
+  return rows.length - 1;
+}
+// null یعنی برگهٔ دسته‌بندی‌ها هنوز ساخته نشده است.
+function readCategories_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(CATEGORIES_SHEET_NAME);
+  if (!sheet) return null;
+  var out = { expense: [], income: [] };
+  if (sheet.getLastRow() < 2) return out;
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, CATEGORIES_HEADERS.length)
+    .getValues();
+  var seen = { expense: {}, income: {} };
+  data.forEach(function (row) {
+    var type = String(row[0] || '').trim() === 'درآمد' ? 'income' : 'expense';
+    var n = cleanCategoryName_(row[1]);
+    if (!n || seen[type][n]) return;
+    seen[type][n] = true;
+    out[type].push({ name: n, icon: String(row[2] || '🏷️').slice(0, 8),
+      color: /^#[0-9a-fA-F]{6}$/.test(row[3] || '') ? row[3] : '#64748b' });
   });
   return out;
 }

@@ -94,6 +94,24 @@
       <button id="s-sync" class="btn primary wide">🔄 همگام‌سازی با شیت</button>
       <button id="s-restore" class="btn wide">♻️ بازیابی از شیت</button>
       <div id="s-status" class="status"></div>
+    <div id="categories-card" class="settings-panel settings-panel-categories">
+      <h3 class="settings-sub"><span class="settings-sub-icon" aria-hidden="true">🗂️</span> مدیریت دسته‌بندی‌ها</h3>
+      <p class="hint">دسته اضافه، حذف یا تغییر نام بده. با حذف یک دسته، موردهایش به «سایر» می‌روند. با صدا هم اگه اسم دستهٔ جدید رو بگی تشخیص داده می‌شه.</p>
+      <div class="cat-type-toggle" role="group" aria-label="نوع دسته">
+        <button type="button" class="card-chip selected" data-cat-type="expense">💸 دسته‌های هزینه</button>
+        <button type="button" class="card-chip" data-cat-type="income">💰 دسته‌های درآمد</button>
+      </div>
+      <div id="categories-list"></div>
+      <form id="category-form" class="compact-form">
+        <input id="category-name" type="text" placeholder="نام دستهٔ جدید (مثلاً حیوان خانگی)" autocomplete="off" maxlength="30">
+        <div id="category-icons" class="cat-icon-picker" aria-label="انتخاب آیکون دسته"></div>
+        <div class="preview-actions">
+          <button type="submit" class="btn primary" id="category-submit">افزودن دسته</button>
+          <button type="button" class="btn" id="category-cancel" hidden>انصراف از ویرایش</button>
+        </div>
+      </form>
+      <div id="categories-status" class="status"></div>
+    </div>
     </details>
   </section>
   <section class="card" id="settings-card">
@@ -136,7 +154,7 @@
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۳۵</p>
+    نسخه ۳۶</p>
   </footer>
 </main>
 <button id="mic" class="mic-fab" disabled aria-label="شروع ضبط صدا" title="گفتن هزینه یا درآمد"><svg class="icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v3.5"/><path d="M8.5 21.5h7"/></svg><svg class="icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg></button>
