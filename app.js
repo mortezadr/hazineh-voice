@@ -47,10 +47,11 @@ function renderList() {
     }
   }
   const balance = monthIncome - monthExpense;
-  $("month-income").textContent = faNum(monthIncome) + " تومان";
-  $("month-expense").textContent = faNum(monthExpense) + " تومان";
+  const totalHtml = n => `<span class="t-amount">${n}</span><span class="t-unit">تومان</span>`;
+  $("month-income").innerHTML = totalHtml(faNum(monthIncome));
+  $("month-expense").innerHTML = totalHtml(faNum(monthExpense));
   const balEl = $("month-balance");
-  balEl.textContent = (balance < 0 ? "−" : "") + faNum(Math.abs(balance)) + " تومان";
+  balEl.innerHTML = totalHtml((balance < 0 ? "−" : "") + faNum(Math.abs(balance)));
   balEl.className = balance < 0 ? "neg" : "pos";
   $("empty").hidden = expenses.length > 0;
   const sorted = [...expenses].sort((a, b) => b.ts - a.ts);
@@ -719,7 +720,7 @@ $("mic").onclick = async () => {
     const r = recording; recording = null;
     r.stream.getTracks().forEach(t => t.stop()); r.ctx.close();
     worker.postMessage({ type: "stop" });
-    $("mic").classList.remove("recording"); $("mic").textContent = "🎤";
+    $("mic").classList.remove("recording");
     $("mic-label").textContent = "دکمه میکروفون پایین صفحه رو بزن و هزینه یا درآمد رو بگو 👇";
     return;
   }
@@ -727,7 +728,7 @@ $("mic").onclick = async () => {
     committed = []; openW = []; tailW = []; renderTranscript(); $("preview").innerHTML = "";
     worker.postMessage({ type: "start" });
     recording = await openMic(x => worker.postMessage({ type: "audio", x }, [x.buffer]));
-    $("mic").classList.add("recording"); $("mic").textContent = "⏹️";
+    $("mic").classList.add("recording");
     $("voice-card").scrollIntoView({ behavior: "smooth", block: "start" });
     $("mic-label").textContent = "🎙️ دارم گوش می‌دم… هزینه یا درآمد رو بگو، بعد دکمه رو بزن";
   } catch (err) {
