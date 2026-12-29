@@ -37,6 +37,11 @@
 // تاریخ پایان قسط (اختیاری) هم در ستون «تاریخ پایان قسط» همان برگه
 // با ارقام فارسی نگه داشته می‌شود و بعد از آن تاریخ، برنامه قسط را
 // خودکار از لیست حذف می‌کند.
+// پشتیبان‌ها ادغامی‌اند (نسخه ۲۴): همگام‌سازی هرگز ردیفی را از
+// برگه‌های پشتیبان کم نمی‌کند؛ فهرست گوشی با فهرست شیت یکی
+// می‌شود و فقط حذفی که کاربر صریح در برنامه انجام داده باشد
+// (deletedFixed/deletedCards/deletedCategories) از شیت هم حذف
+// می‌شود. پس اگر روی گوشی موردی نباشد، پشتیبان شیت پاک نمی‌شود.
 // نام کارت‌های بانکی کاربر (قابل سفارشی‌سازی در برنامه) و کارت
 // پیش‌فرض او (با ⭐ در ستون «پیش‌فرض») هم در برگهٔ «کارت‌ها»
 // پشتیبان گرفته می‌شود؛ کارت هر هزینه در پسوند
@@ -47,7 +52,7 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 23;
+var SCRIPT_VERSION = 24;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
@@ -238,19 +243,19 @@ function doPost(e) {
       // هزینه‌ها نباید قطع شود.
       var fixedBackedUp = null;
       if (Array.isArray(body.fixedExpenses)) {
-        try { fixedBackedUp = backupFixed_(body.fixedExpenses); }
+        try { fixedBackedUp = backupFixed_(body.fixedExpenses, body.deletedFixed); }
         catch (e) { fixedBackedUp = null; }
       }
       // پشتیبان نام کارت‌ها؛ best-effort مثل هزینه‌های ثابت.
       var cardsBackedUp = null;
       if (Array.isArray(body.cards)) {
-        try { cardsBackedUp = backupCards_(body.cards, body.defaultCard); }
+        try { cardsBackedUp = backupCards_(body.cards, body.defaultCard, body.deletedCards); }
         catch (e) { cardsBackedUp = null; }
       }
       // پشتیبان دسته‌بندی‌های سفارشی؛ best-effort مثل کارت‌ها.
       var categoriesBackedUp = null;
       if (body.categories && typeof body.categories === 'object') {
-        try { categoriesBackedUp = backupCategories_(body.categories); }
+        try { categoriesBackedUp = backupCategories_(body.categories, body.deletedCategories); }
         catch (e) { categoriesBackedUp = null; }
       }
 
@@ -319,7 +324,8 @@ function restoreData_(sheet, layout) {
 }
 
 // هزینه‌های ثابت در برگهٔ سادهٔ جداگانه («هزینه‌های ثابت») نگه
-// داشته می‌شوند و با هر همگام‌سازی کل محتوایش جایگزین می‌شود.
+// داشته می‌شوند و با هر همگام‌سازی با فهرست گوشی ادغام می‌شوند
+// (حذف فقط با deletedFixed صریح).
 // این برگه جدول تایپ‌شده نیست، پس نوشتن گروهی رویش آزاد است.
 // تاریخ پایان قسط: {jy,jm,jd} یا «1406/10/23» -> «۱۴۰۶/۱۰/۲۳»؛
 // خالی/نامعتبر -> ''. ارقام فارسی تا شیت تاریخ میلادی فرضش نکند.
@@ -349,22 +355,34 @@ function parseFixedEnd_(cell) {
   return m ? { jy: +m[1], jm: +m[2], jd: +m[3] } : null;
 }
 
-function backupFixed_(list) {
+function backupFixed_(list, deletedIds) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(FIXED_SHEET_NAME);
   if (!sheet) sheet = ss.insertSheet(FIXED_SHEET_NAME);
-  var rows = [FIXED_HEADERS.slice()];
-  (list || []).forEach(function (f) {
-    if (!f || !f.id || !String(f.title || '').trim()) return;
-    var due = Math.round(Number(f.dueDay) || 0);
-    rows.push([String(f.id), String(f.title).trim(),
-      Math.round(Number(f.amount) || 0), String(f.category || 'سایر'),
-      (due >= 1 && due <= 31) ? due : '', fixedEndCell_(f.endDate)]);
+  // ادغام (union) با پشتیبان موجود: همگام‌سازی هرگز ردیفی را کم
+  // نمی‌کند؛ فقط شناسه‌هایی که کاربر صریح حذف کرده (deletedIds)
+  // برداشته می‌شوند. فهرست خالی گوشی برگه را پاک نمی‌کند.
+  var deleted = {};
+  (Array.isArray(deletedIds) ? deletedIds : []).forEach(function (id) {
+    if (id) deleted[String(id)] = true;
   });
+  var byId = {}, order = [];
+  function put_(f) {
+    if (!f || !f.id || !String(f.title || '').trim()) return;
+    var id = String(f.id);
+    if (deleted[id]) return;
+    if (!byId[id]) order.push(id);
+    var due = Math.round(Number(f.dueDay) || 0);
+    byId[id] = [id, String(f.title).trim(),
+      Math.round(Number(f.amount) || 0), String(f.category || 'سایر'),
+      (due >= 1 && due <= 31) ? due : '', fixedEndCell_(f.endDate)];
+  }
+  try { readFixed_().forEach(put_); } catch (e) {}
+  (list || []).forEach(put_); // نسخهٔ گوشی برای همان شناسه برنده است
+  var rows = [FIXED_HEADERS.slice()];
+  order.forEach(function (id) { rows.push(byId[id]); });
   var oldLast = sheet.getLastRow();
   sheet.getRange(1, 1, rows.length, FIXED_HEADERS.length).setValues(rows);
-  // ردیف‌های اضافهٔ پشتیبان قبلی خالی می‌شوند تا موقع بازیابی
-  // هزینه ثابت حذف‌شده برنگردد.
   if (oldLast > rows.length) {
     var blank = [];
     for (var i = rows.length; i < oldLast; i++)
@@ -409,8 +427,8 @@ function readFixed_() {
 }
 
 // نام کارت‌ها در برگهٔ سادهٔ «کارت‌ها» نگه داشته می‌شوند و با هر
-// همگام‌سازی کل محتوایش جایگزین می‌شود (حذف کارت در برنامه، از
-// پشتیبان هم حذفش می‌کند). برگهٔ خالی یعنی کاربر کارتی ندارد.
+// همگام‌سازی با فهرست گوشی ادغام می‌شوند؛ حذف کارت در برنامه با
+// deletedCards صریح از پشتیبان هم حذفش می‌کند.
 function cleanCardName_(c) {
   c = String(c == null ? '' : c).replace(/ي/g, 'ی').replace(/ك/g, 'ک')
     .replace(/‌/g, ' ').replace(/\s+/g, ' ').trim();
@@ -419,21 +437,33 @@ function cleanCardName_(c) {
   if (!c || c === 'بدون کارت' || c.length > 30 || /[()：:]/.test(c)) return '';
   return c;
 }
-function backupCards_(list, defaultCard) {
+function backupCards_(list, defaultCard, deletedNames) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(CARDS_SHEET_NAME);
   if (!sheet) sheet = ss.insertSheet(CARDS_SHEET_NAME);
   // کارت پیش‌فرض: null یعنی تعیین نشده، "" یعنی «بدون کارت»،
   // نام کارت یعنی همان کارت (با ⭐ در ستون دوم مشخص می‌شود).
   var def = (defaultCard == null) ? null : cleanCardName_(defaultCard);
+  // ادغام با پشتیبان موجود؛ حذف فقط با deletedCards صریح.
+  var deleted = {};
+  (Array.isArray(deletedNames) ? deletedNames : []).forEach(function (n) {
+    var c = cleanCardName_(n);
+    if (c) deleted[c] = true;
+  });
+  var existing = null;
+  try { existing = readCards_(); } catch (e) { existing = null; }
+  if (def === null && existing) def = existing.defaultCard;
   var rows = [CARDS_HEADERS.slice()], seen = {};
-  (list || []).forEach(function (c) {
+  function putCard_(c) {
     var n = cleanCardName_(c);
-    if (n && !seen[n] && rows.length <= 10) {
+    if (n && !deleted[n] && !seen[n] && rows.length <= 30) {
       seen[n] = true;
       rows.push([n, (def !== null && def === n) ? '⭐' : '']);
     }
-  });
+  }
+  if (existing) existing.cards.forEach(putCard_);
+  (list || []).forEach(putCard_);
+  if (def && !seen[def]) def = null;
   // «بدون کارت» پیش‌فرض با ردیف خودش مشخص می‌شود تا موقع بازیابی
   // با «تعیین نشده» اشتباه نشود؛ جزو فهرست کارت‌ها حساب نمی‌شود.
   if (def === '') rows.push(['بدون کارت', '⭐']);
@@ -471,28 +501,44 @@ function readCards_() {
 }
 
 // دسته‌بندی‌های سفارشی در برگهٔ سادهٔ «دسته‌بندی‌ها» نگه داشته
-// می‌شوند و با هر همگام‌سازی کل محتوایش جایگزین می‌شود.
+// می‌شوند و با هر همگام‌سازی ادغام می‌شوند؛ حذف فقط صریح است.
 function cleanCategoryName_(c) {
   c = String(c == null ? '' : c).replace(/ي/g, 'ی').replace(/ك/g, 'ک')
     .replace(/\s+/g, ' ').trim();
   if (!c || c.length > 30 || /[()：:]/.test(c)) return '';
   return c;
 }
-function backupCategories_(obj) {
+function backupCategories_(obj, deletedNames) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(CATEGORIES_SHEET_NAME);
   if (!sheet) sheet = ss.insertSheet(CATEGORIES_SHEET_NAME);
+  // ادغام با پشتیبان موجود؛ حذف فقط با deletedCategories صریح.
+  var deleted = { expense: {}, income: {} };
+  if (deletedNames && typeof deletedNames === 'object') {
+    ['expense', 'income'].forEach(function (t) {
+      (Array.isArray(deletedNames[t]) ? deletedNames[t] : [])
+        .forEach(function (n) {
+          var c = cleanCategoryName_(n);
+          if (c) deleted[t][c] = true;
+        });
+    });
+  }
+  var existing = null;
+  try { existing = readCategories_(); } catch (e) { existing = null; }
   var rows = [CATEGORIES_HEADERS.slice()];
   [['expense', 'هزینه'], ['income', 'درآمد']].forEach(function (pair) {
-    var seen = {};
-    (Array.isArray(obj[pair[0]]) ? obj[pair[0]] : []).forEach(function (item) {
+    var byName = {}, order = [];
+    function putCat_(item) {
       var raw = typeof item === 'string' ? { name: item } : (item || {});
       var n = cleanCategoryName_(raw.name);
-      if (!n || seen[n] || rows.length > 80) return;
-      seen[n] = true;
-      rows.push([pair[1], n, String(raw.icon || '🏷️').slice(0, 8),
-        /^#[0-9a-fA-F]{6}$/.test(raw.color || '') ? raw.color : '#64748b']);
-    });
+      if (!n || deleted[pair[0]][n]) return;
+      if (!byName[n]) order.push(n);
+      byName[n] = [pair[1], n, String(raw.icon || '🏷️').slice(0, 8),
+        /^#[0-9a-fA-F]{6}$/.test(raw.color || '') ? raw.color : '#64748b'];
+    }
+    if (existing) (existing[pair[0]] || []).forEach(putCat_);
+    (Array.isArray(obj[pair[0]]) ? obj[pair[0]] : []).forEach(putCat_);
+    order.forEach(function (n) { if (rows.length <= 160) rows.push(byName[n]); });
   });
   var oldLast = sheet.getLastRow();
   sheet.getRange(1, 1, rows.length, CATEGORIES_HEADERS.length).setValues(rows);

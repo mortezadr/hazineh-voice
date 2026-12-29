@@ -312,6 +312,46 @@ const loadFixed = () => { try { return JSON.parse(localStorage.getItem(FIXED_KEY
 const saveFixed = list => localStorage.setItem(FIXED_KEY, JSON.stringify(list));
 let fixedItems = loadFixed();
 let editingFixedId = null;
+/* حذف‌های صریح پشتیبان (tombstone): پشتیبان شیت ادغامی است و
+   همگام‌سازی هرگز چیزی را از شیت کم نمی‌کند؛ فقط حذفی که کاربر
+   خودش در برنامه انجام داده اینجا ثبت و با همگام‌سازی بعدی به
+   اسکریپت فرستاده می‌شود تا از برگهٔ پشتیبان هم برداشته شود. */
+const TOMBSTONE_KEY = "hazineh-backup-tombstones-v1";
+const emptyTombstones = () => ({ fixed: [], cards: [],
+  categories: { expense: [], income: [] } });
+const loadTombstones = () => {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOMBSTONE_KEY)) || {};
+    const e = emptyTombstones();
+    if (Array.isArray(t.fixed)) e.fixed = t.fixed.map(String);
+    if (Array.isArray(t.cards)) e.cards = t.cards.map(String);
+    if (t.categories) ["expense", "income"].forEach(k => {
+      if (Array.isArray(t.categories[k]))
+        e.categories[k] = t.categories[k].map(String);
+    });
+    return e;
+  } catch { return emptyTombstones(); }
+};
+const saveTombstones = t => {
+  try { localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(t)); } catch {}
+};
+function addTombstone(kind, value, type) {
+  if (!value) return;
+  const t = loadTombstones();
+  const list = kind === "categories" ? t.categories[type] : t[kind];
+  if (list && !list.includes(String(value))) list.push(String(value));
+  saveTombstones(t); backupDirty = true;
+}
+function clearSentTombstones(sent) {
+  const t = loadTombstones();
+  const drop = (list, sentList) =>
+    list.filter(v => !(sentList || []).map(String).includes(String(v)));
+  t.fixed = drop(t.fixed, sent.fixed);
+  t.cards = drop(t.cards, sent.cards);
+  ["expense", "income"].forEach(k =>
+    t.categories[k] = drop(t.categories[k], sent.categories[k]));
+  saveTombstones(t);
+}
 
 // قسطی که تاریخ پایانش گذشته خودکار از لیست حذف می‌شود (پرداخت‌های
 // قبلی در هزینه‌ها می‌مانند) و پشتیبان شیت هم به‌روز می‌شود.
@@ -319,6 +359,7 @@ function pruneExpiredFixedItems() {
   const r = window.HazinehParser.pruneExpiredFixed(fixedItems, new Date());
   if (!r.removed.length) return;
   fixedItems = r.items;
+  r.removed.forEach(f => addTombstone("fixed", f.id));
   if (editingFixedId && r.removed.some(f => f.id === editingFixedId)) resetFixedForm();
   saveFixed(fixedItems); backupDirty = true;
   autoSyncSheet();
@@ -377,6 +418,7 @@ function renderFixed() {
       const f = fixedItems.find(x => x.id === b.dataset.fdel);
       if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
       fixedItems = fixedItems.filter(x => x.id !== f.id);
+      addTombstone("fixed", f.id);
       if (editingFixedId === f.id) resetFixedForm();
       saveFixed(fixedItems); backupDirty = true; renderFixed(); autoSyncSheet();
     });
@@ -532,6 +574,7 @@ function changeCard(oldName, newName) {
                       : P.removeCard(cardsList, oldName);
   if (res.error) { cardsStatus("⚠️ " + res.error); return false; }
   cardsList = res.cards; saveCards();
+  if (oldName !== newName) addTombstone("cards", oldName);
   const applied = P.applyCardChange(expenses, oldName, newName);
   expenses = applied.entries; saveExpenses(expenses);
   let q = loadPending();
@@ -649,6 +692,7 @@ function changeCategory(oldName, newName) {
     : P.removeCategory(categoriesList[type], type, oldName);
   if (res.error) { categoriesStatus("⚠️ " + res.error); return false; }
   categoriesList[type] = res.categories; saveCategories();
+  if (oldName !== newName) addTombstone("categories", oldName, type);
   const applied = P.applyCategoryChange(expenses, type, oldName, newName);
   expenses = applied.entries; saveExpenses(expenses);
   let q = loadPending();
@@ -781,6 +825,7 @@ async function syncToSheet(manual) {
     return false;
   }
   if (manual) sheetStatus("در حال همگام‌سازی…");
+  const sentTombstones = loadTombstones();
   try {
     // text/plain avoids CORS preflight, which Apps Script cannot answer;
     // the script parses the body as JSON itself.
@@ -797,6 +842,9 @@ async function syncToSheet(manual) {
         cards: cardsList.slice(),
         defaultCard: loadDefaultCard(),
         categories: { expense: categoriesList.expense, income: categoriesList.income },
+        deletedFixed: sentTombstones.fixed,
+        deletedCards: sentTombstones.cards,
+        deletedCategories: sentTombstones.categories,
         fixedExpenses: fixedItems.map(f => ({ id: f.id,
           title: window.HazinehParser.sheetTitle(f.title, f.card),
           amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
@@ -813,6 +861,7 @@ async function syncToSheet(manual) {
     plan.deletes.forEach(id => synced.delete(id));
     saveSyncedIds(synced);
     noteConnectedScriptVersion(data, cfg.url);
+    clearSentTombstones(sentTombstones);
     backupDirty = false;
     // فقط تغییراتی که همین حالا فرستاده شدن از صف پاک می‌شن؛
     // اگه وسط همگام‌سازی ویرایش/حذف تازه‌ای شده باشه، توی صف می‌مونه.
@@ -882,12 +931,18 @@ async function restoreFromSheet() {
     const synced = loadSyncedIds();
     merged.restoredIds.forEach(id => synced.add(id));
     saveSyncedIds(synced);
-    const mergedFixed = P.mergeRestoredFixed(fixedItems, data.fixedExpenses || []);
+    const tomb = loadTombstones();
+    const mergedFixed = P.mergeRestoredFixed(fixedItems,
+      (data.fixedExpenses || []).filter(f => !tomb.fixed.includes(String(f.id))));
     fixedItems = mergedFixed.items;
     saveFixed(fixedItems);
     // کارت‌ها: فهرست پشتیبان شیت (اسکریپت ۲۰) مبناست؛ کارت ناشناخته‌ای
     // که در پسوند عنوان‌ها هست هم خودکار به فهرست اضافه می‌شود.
-    if (Array.isArray(data.cards)) cardsList = P.normalizeCards(data.cards);
+    if (Array.isArray(data.cards)) {
+      const restoredCards = P.normalizeCards(data.cards)
+        .filter(c => !tomb.cards.includes(c));
+      cardsList = P.normalizeCards([...cardsList, ...restoredCards]);
+    }
     [...(merged.cards || []), ...(mergedFixed.cards || [])].forEach(c => {
       if (!cardsList.includes(c) && cardsList.length < P.MAX_CARDS) cardsList.push(c);
     });
@@ -899,10 +954,15 @@ async function restoreFromSheet() {
     // دسته‌ها: پشتیبان شیت (اسکریپت ۲۱) مبناست؛ دستهٔ ناشناختهٔ
     // موردهای بازیابی‌شده هم خودکار به فهرست اضافه می‌شود.
     if (data.categories && typeof data.categories === "object") {
-      if (Array.isArray(data.categories.expense))
-        categoriesList.expense = P.normalizeCategoryList(data.categories.expense, "expense");
-      if (Array.isArray(data.categories.income))
-        categoriesList.income = P.normalizeCategoryList(data.categories.income, "income");
+      ["expense", "income"].forEach(type => {
+        if (!Array.isArray(data.categories[type])) return;
+        const restored = P.normalizeCategoryList(data.categories[type], type)
+          .filter(m => !tomb.categories[type].includes(m.name));
+        const localNames = new Set(categoriesList[type].map(m => m.name));
+        categoriesList[type] = P.normalizeCategoryList(
+          [...categoriesList[type],
+           ...restored.filter(m => !localNames.has(m.name))], type);
+      });
     }
     ensureCategoriesFromData();
     saveCategories(); renderCategoriesSettings(); refreshCategorySelectors();
