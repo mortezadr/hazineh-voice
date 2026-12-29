@@ -695,6 +695,56 @@ const loadSheetCfg = () => { try { return JSON.parse(localStorage.getItem(SHEET_
 const loadSyncedIds = () => { try { return new Set(JSON.parse(localStorage.getItem(SYNCED_KEY)) || []); } catch { return new Set(); } };
 const saveSyncedIds = set => localStorage.setItem(SYNCED_KEY, JSON.stringify([...set]));
 const sheetStatus = msg => { const el = $("s-status"); if (el) el.textContent = msg; };
+
+/* نمایش نسخهٔ اسکریپت متصل در کارت اتصال (بدون بنر و هشدار خودکار):
+   فقط موقع تست اتصال، ذخیرهٔ اتصال و همگام‌سازی تازه می‌شود. */
+const CONNECTED_SCRIPT_KEY = "hazineh-connected-script-version-v1";
+function latestScriptVersion() {
+  const data = window.HazinehAppsScript;
+  if (!data) return null;
+  const m = data.code && data.code.match(/var SCRIPT_VERSION\s*=\s*(\d+)\s*;/);
+  return m ? Number(m[1]) : (Number(data.version) || null);
+}
+function loadConnectedScriptVersion(url) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONNECTED_SCRIPT_KEY)) || {};
+    return saved.url === url && Number(saved.version) ? Number(saved.version) : null;
+  } catch { return null; }
+}
+function renderConnectedScriptVersion() {
+  const el = $("s-script-version");
+  if (!el) return;
+  const latest = latestScriptVersion();
+  const url = ($("s-url") && $("s-url").value.trim()) || loadSheetCfg().url || "";
+  const connected = loadConnectedScriptVersion(url);
+  el.classList.remove("ok", "old");
+  if (!connected) {
+    el.textContent = "نسخه اسکریپت متصل: نامشخص — تست اتصال را بزنید" +
+      (latest ? ` · آخرین نسخه: ${faNum(latest)}` : "");
+    return;
+  }
+  const upToDate = !latest || connected >= latest;
+  el.classList.add(upToDate ? "ok" : "old");
+  el.textContent = `نسخه اسکریپت متصل: ${faNum(connected)} ${upToDate ? "✅" : "⚠️"}` +
+    (latest ? ` · آخرین نسخه: ${faNum(latest)}` : "") +
+    (upToDate ? "" : " (قدیمی‌تر از آخرین نسخه)");
+}
+function noteConnectedScriptVersion(data, url) {
+  const version = data && Number(data.version);
+  if (!version || !url) return;
+  try { localStorage.setItem(CONNECTED_SCRIPT_KEY, JSON.stringify({ url, version })); } catch {}
+  renderConnectedScriptVersion();
+}
+async function refreshConnectedScriptVersion(url) {
+  if (!url || !navigator.onLine) { renderConnectedScriptVersion(); return; }
+  try {
+    const r = await fetch(url, { method: "GET", mode: "cors", cache: "no-store" });
+    const data = await r.json().catch(() => null);
+    if (r.ok && data && data.ok && data.service === "hazineh-voice")
+      noteConnectedScriptVersion(data, url);
+    else renderConnectedScriptVersion();
+  } catch { renderConnectedScriptVersion(); }
+}
 const unsyncedExpenses = () => { const s = loadSyncedIds(); return expenses.filter(e => !s.has(e.id)); };
 
 const pad2 = n => (n < 10 ? "0" : "") + n;
@@ -735,7 +785,7 @@ async function syncToSheet(manual) {
     // text/plain avoids CORS preflight, which Apps Script cannot answer;
     // the script parses the body as JSON itself.
     const r = await fetch(cfg.url, {
-      method: "POST", mode: "cors",
+      method: "POST", mode: "cors", cache: "no-store",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({
         token: cfg.token,
@@ -762,6 +812,7 @@ async function syncToSheet(manual) {
     plan.updates.forEach(e => synced.add(e.id));
     plan.deletes.forEach(id => synced.delete(id));
     saveSyncedIds(synced);
+    noteConnectedScriptVersion(data, cfg.url);
     backupDirty = false;
     // فقط تغییراتی که همین حالا فرستاده شدن از صف پاک می‌شن؛
     // اگه وسط همگام‌سازی ویرایش/حذف تازه‌ای شده باشه، توی صف می‌مونه.
@@ -812,13 +863,14 @@ async function restoreFromSheet() {
   sheetStatus("در حال بازیابی از شیت…");
   try {
     const r = await fetch(cfg.url, {
-      method: "POST", mode: "cors",
+      method: "POST", mode: "cors", cache: "no-store",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify({ token: cfg.token, action: "restore" })
     });
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || !data.ok)
       throw new Error((data && data.error) || ("HTTP " + r.status));
+    noteConnectedScriptVersion(data, cfg.url);
     if (!Array.isArray(data.entries))
       throw new Error("بازیابی از این اسکریپت ممکن نیست؛ کد داخل «⚙️ تنظیمات ← 📜 اسکریپت گوگل شیت» رو بچسبون و Deploy جدید بساز.");
     const P = window.HazinehParser;
@@ -880,8 +932,13 @@ async function restoreFromSheet() {
     const url = $("s-url").value.trim(), token = $("s-token").value.trim();
     if (!url || !token) { sheetStatus("⚠️ آدرس و رمز هر دو لازمن."); return; }
     localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
+    if (!loadConnectedScriptVersion(url)) {
+      try { localStorage.removeItem(CONNECTED_SCRIPT_KEY); } catch {}
+    }
+    renderConnectedScriptVersion();
     sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
     renderRestoreBanner();
+    refreshConnectedScriptVersion(url);
   });
   $("s-test").onclick = async () => {
     const url = $("s-url").value.trim() || loadSheetCfg().url;
@@ -898,6 +955,7 @@ async function restoreFromSheet() {
           localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
           renderRestoreBanner();
         }
+        noteConnectedScriptVersion(data, url);
         sheetStatus("✅ اتصال برقراره. حالا «همگام‌سازی با شیت» رو بزن.");
       }
       else
@@ -911,6 +969,7 @@ async function restoreFromSheet() {
   const bannerBtn = $("restore-banner-btn");
   if (bannerBtn) bannerBtn.onclick = () => restoreFromSheet();
   renderRestoreBanner();
+  renderConnectedScriptVersion();
   // پاک‌کردن دادهٔ قابلیت حذف‌شدهٔ بررسی نسخه از گوشی‌های قبلی.
   try {
     localStorage.removeItem("hazineh-script-version-check-v1");
