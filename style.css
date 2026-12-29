@@ -277,6 +277,9 @@ footer a{color:var(--teal-700)}
   box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 14px rgba(37,99,235,.06)}
 .settings-panel-script .settings-sub{color:#1e3a8a}
 .settings-panel-script .settings-sub-icon{background:#dbeafe;border:1px solid #bfdbfe}
+.script-version-badge{margin-inline-start:auto;flex:none;padding:4px 11px;border-radius:999px;
+  background:#2563eb;color:#fff;font-size:12.5px;font-weight:800;line-height:1.6;
+  box-shadow:0 3px 10px rgba(37,99,235,.28);white-space:nowrap}
 #script-view,#script-guide{margin-top:10px}
 #script-view summary,#script-guide summary{cursor:pointer;font-size:14.5px;font-weight:800;color:#1d4ed8;padding:6px 0}
 .guide-body{background:rgba(255,255,255,.75);border:1px solid #bfdbfe;border-radius:12px;

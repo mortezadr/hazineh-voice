@@ -1175,8 +1175,10 @@ $("mic").onclick = async () => {
   const data = window.HazinehAppsScript;
   const btn = $("script-copy"), status = $("script-status");
   if (!btn || !data || !data.code) return;
-  const verEl = $("script-version");
-  if (verEl) verEl.textContent = "نسخه " + faNum(data.version);
+  const versionMatch = data.code.match(/var SCRIPT_VERSION\s*=\s*(\d+)\s*;/);
+  const scriptVersion = versionMatch ? Number(versionMatch[1]) : data.version;
+  const badgeEl = $("script-version-badge");
+  if (badgeEl && scriptVersion) badgeEl.textContent = "آخرین نسخه: " + faNum(scriptVersion);
   const view = $("script-view"), pre = $("script-code-pre");
   if (view && pre) view.addEventListener("toggle", () => {
     if (view.open && !pre.textContent) pre.textContent = data.code;
@@ -1184,7 +1186,7 @@ $("mic").onclick = async () => {
   let resetTimer = null;
   const done = okCopy => {
     status.textContent = okCopy
-      ? `✅ کد اسکریپت نسخه ${faNum(data.version)} کپی شد؛ توی Apps Script بچسبونش و TOKEN رو عوض کن.`
+      ? `✅ کد اسکریپت نسخه ${faNum(scriptVersion)} کپی شد؛ توی Apps Script بچسبونش و TOKEN رو عوض کن.`
       : "⚠️ کپی خودکار نشد؛ «مشاهده کد» رو باز کن و کد رو دستی انتخاب و کپی کن.";
     btn.textContent = okCopy ? "✅ کپی شد" : "📋 کپی کد";
     clearTimeout(resetTimer);
