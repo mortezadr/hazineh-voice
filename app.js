@@ -277,7 +277,8 @@ let fixedItems = loadFixed();
 let editingFixedId = null;
 
 function renderFixed() {
-  const box = $("fixed-list"); if (!box) return;
+  const mainBox = $("fixed-main-list"), box = $("fixed-list");
+  if (!mainBox && !box) return;
   const P = window.HazinehParser, now = new Date();
   const s = P.fixedSummary(fixedItems, expenses, now);
   const unpaid = Math.max(0, s.count - s.paidCount);
@@ -286,51 +287,59 @@ function renderFixed() {
     badge.hidden = unpaid === 0;
     badge.textContent = unpaid ? `🔁 ${faNum(unpaid)} هزینه ثابت پرداخت‌نشده` : "";
   }
-  $("fixed-empty").hidden = fixedItems.length > 0;
-  $("fixed-summary").innerHTML = fixedItems.length
-    ? `مجموع هزینه‌های ثابت ماه: <strong>${faNum(s.total)} تومان</strong><br>` +
-      `این ماه (${s.monthName}): پرداخت‌شده <strong class="pos">${faNum(s.paidTotal)} تومان</strong> · ` +
+  const emptyMain = $("fixed-main-empty"); if (emptyMain) emptyMain.hidden = fixedItems.length > 0;
+  const emptySet = $("fixed-empty"); if (emptySet) emptySet.hidden = fixedItems.length > 0;
+  const summary = $("fixed-main-summary");
+  if (summary) summary.innerHTML = fixedItems.length
+    ? `این ماه (${s.monthName}): پرداخت‌شده <strong class="pos">${faNum(s.paidTotal)} تومان</strong> · ` +
       `باقی‌مانده <strong>${faNum(s.remaining)} تومان</strong> (${faNum(s.paidCount)} از ${faNum(s.count)})`
     : "";
-  box.innerHTML = fixedItems.map(f => {
+  const itemHtml = (f, manage) => {
     const due = P.nextFixedDue(f, expenses, now);
     const status = due.paid
       ? `<span class="paid">پرداخت‌شده ✅</span>`
-      : due.overdue ? `<span class="overdue">⚠️ سررسید گذشته، در انتظار پرداخت</span>` : `در انتظار پرداخت`;
+      : due.overdue ? `<span class="overdue">⚠️ سررسید گذشته</span>` : `در انتظار پرداخت`;
     const dueText = due.dateLabel
       ? `${due.paid ? "سررسید بعدی" : "سررسید"}: ${due.dateLabel}`
-      : `سررسید: ${due.monthName} (روز مشخص نشده)`;
-    return `<div class="fixed-item">
+      : `سررسید: ${due.monthName}`;
+    const actions = manage
+      ? `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
+        `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button>`
+      : `<button class="btn small ${due.paid ? "pay paid" : "primary pay"}" data-fpay="${f.id}">${due.paid ? "پرداخت شد ✅" : "پرداخت کردم"}</button>`;
+    return `<div class="fixed-item${manage ? "" : " compact"}">
       <div class="expense"><span class="e-title">${escapeHtml(f.title)}</span>` +
       `<span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
-      `<span class="e-amount">${faNum(f.amount)} تومان</span>` +
-      `<button class="e-edit" data-fedit="${f.id}" title="ویرایش هزینه ثابت">✎</button>` +
-      `<button class="e-del" data-fdel="${f.id}" title="حذف هزینه ثابت">🗑️</button></div>
+      `<span class="e-amount">${faNum(f.amount)} تومان</span>${actions}</div>
       <div class="fixed-meta">${status} · ${dueText}</div>
-      <button class="btn ${due.paid ? "pay paid" : "primary pay"}" data-fpay="${f.id}">${due.paid ? "پرداخت شد ✅" : "پرداخت کردم"}</button>
     </div>`;
-  }).join("");
-  box.querySelectorAll("[data-fpay]").forEach(b => b.onclick = () => payFixed(b.dataset.fpay));
-  box.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => {
-    const f = fixedItems.find(x => x.id === b.dataset.fdel);
-    if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
-    fixedItems = fixedItems.filter(x => x.id !== f.id);
-    if (editingFixedId === f.id) resetFixedForm();
-    saveFixed(fixedItems); backupDirty = true; renderFixed(); autoSyncSheet();
-  });
-  box.querySelectorAll("[data-fedit]").forEach(b => b.onclick = () => {
-    const f = fixedItems.find(x => x.id === b.dataset.fedit);
-    if (!f) return;
-    editingFixedId = f.id;
-    $("f-title").value = f.title; $("f-amount").value = faNum(f.amount);
-    $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
-    $("f-due").value = f.dueDay || "";
-    $("f-card").innerHTML = cardChipsHtml(f.card, "f-card-chips");
-    bindCardChips($("f-card").querySelector(".card-chips"));
-    $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
-    $("f-cancel").hidden = false;
-    $("fixed-card").scrollIntoView({ behavior: "smooth" });
-  });
+  };
+  if (mainBox) {
+    mainBox.innerHTML = fixedItems.map(f => itemHtml(f, false)).join("");
+    mainBox.querySelectorAll("[data-fpay]").forEach(b => b.onclick = () => payFixed(b.dataset.fpay));
+  }
+  if (box) {
+    box.innerHTML = fixedItems.map(f => itemHtml(f, true)).join("");
+    box.querySelectorAll("[data-fdel]").forEach(b => b.onclick = () => {
+      const f = fixedItems.find(x => x.id === b.dataset.fdel);
+      if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
+      fixedItems = fixedItems.filter(x => x.id !== f.id);
+      if (editingFixedId === f.id) resetFixedForm();
+      saveFixed(fixedItems); backupDirty = true; renderFixed(); autoSyncSheet();
+    });
+    box.querySelectorAll("[data-fedit]").forEach(b => b.onclick = () => {
+      const f = fixedItems.find(x => x.id === b.dataset.fedit);
+      if (!f) return;
+      editingFixedId = f.id;
+      $("f-title").value = f.title; $("f-amount").value = faNum(f.amount);
+      $("f-category").innerHTML = catOptions(window.HazinehParser.normalizeCategory(f.category), "expense");
+      $("f-due").value = f.dueDay || "";
+      $("f-card").innerHTML = cardChipsHtml(f.card, "f-card-chips");
+      bindCardChips($("f-card").querySelector(".card-chips"));
+      $("f-submit").textContent = "ذخیره ویرایش هزینه ثابت";
+      $("f-cancel").hidden = false;
+      $("fixed-form").scrollIntoView({ behavior: "smooth" });
+    });
+  }
 }
 function payFixed(id) {
   const f = fixedItems.find(x => x.id === id);

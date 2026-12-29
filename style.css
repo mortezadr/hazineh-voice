@@ -172,6 +172,9 @@ form#fixed-form .preview-row{margin-bottom:0}
 .fixed-meta .overdue{color:var(--red);font-weight:800}
 .fixed-meta .paid{color:var(--teal-700);font-weight:800}
 .btn.pay{width:100%}
+.fixed-item.compact{padding:9px 4px}
+.fixed-item.compact .fixed-meta{margin:2px 0 0}
+.fixed-item.compact .btn.pay{width:auto;white-space:nowrap;padding:7px 14px}
 .btn.pay.paid{background:#d1fae5;border-color:#6ee7b7;color:#065f46;box-shadow:none}
 /* ---------- misc ---------- */
 details summary{font-size:17.5px;font-weight:800;cursor:pointer;color:var(--teal-900);padding:2px 0}
