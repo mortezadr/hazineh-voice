@@ -21,7 +21,9 @@
 //
 // این نسخه علاوه بر ثبت هزینه جدید، ویرایش و حذف هزینه‌ها را هم
 // با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
-// را خودکار تعمیر می‌کند.
+// را خودکار تعمیر می‌کند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
+// (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند؛ در جدول‌های
+// تایپ‌شدهٔ گوگل‌شیت (typed column) هم همگام‌سازی قطع نمی‌شود.
 //
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
@@ -195,9 +197,15 @@ function ensureLayout_(sheet) {
     // -180513 ذخیره کرده، یا فرمت ماه شمسی به‌هم ریخته است.
     var filled = 0, repaired = 0, dirty = false;
     data.forEach(function (row) {
-      var badDate = !/^\d{4}\/\d{2}\/\d{2}$/.test(String(row[2] || ''));
+      var badDate = !/^[0-9\u06F0-\u06F9]{4}\/[0-9\u06F0-\u06F9]{2}\/[0-9\u06F0-\u06F9]{2}$/
+        .test(String(row[2] || ''));
       var badMonth = !/^\d{4}-\d{2}$/.test(String(row[3] || ''));
       var rowRepaired = false;
+      // تاریخ شمسی لاتینِ سالم به ارقام فارسی تبدیل شود تا شیت
+      // دوباره آن را به عدد سریال تبدیل نکند.
+      if (!badDate && /[0-9]/.test(String(row[2]))) {
+        row[2] = faDigits_(row[2]); rowRepaired = true; dirty = true;
+      }
       if (badDate || badMonth || !row[4]) {
         var sh = shamsiFromCell_(row[1]);
         if (sh) {
@@ -211,7 +219,8 @@ function ensureLayout_(sheet) {
       }
       // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
       // به «1405/10/08 08:42» (شمسی + ساعت تهران) تبدیل شود.
-      if (row[8] && !/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(String(row[8]))) {
+      if (row[8] && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
+          .test(String(row[8]))) {
         var clean = cleanCreatedAt_(row[8]);
         if (clean) { row[8] = clean; rowRepaired = true; dirty = true; }
       }
@@ -260,19 +269,23 @@ function ensureLayout_(sheet) {
 // ستون‌های B تا D (تاریخ میلادی، تاریخ شمسی، ماه شمسی) باید متن
 // بمانند؛ وگرنه شیت «1405/10/08» را تاریخ فرض و به عدد تبدیل می‌کند.
 function applyTextFormat_(sheet, startRow, numRows) {
-  if (numRows > 0) {
-    sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@');
-    sheet.getRange(startRow, 9, numRows, 1).setNumberFormat('@'); // زمان ثبت
-  }
+  if (numRows <= 0) return;
+  // در جدول‌های تایپ‌شدهٔ گوگل‌شیت (typed column) تنظیم فرمت عدد
+  // خطا می‌دهد («You can't set the number format of cells in a typed
+  // column»)؛ نباید کل همگام‌سازی را قطع کند. تاریخ شمسی با ارقام
+  // فارسی نوشته می‌شود و بدون این فرمت هم سالم می‌ماند.
+  try { sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@'); } catch (e) {}
+  try { sheet.getRange(startRow, 9, numRows, 1).setNumberFormat('@'); } catch (e) {} // زمان ثبت
 }
 
-// «زمان ثبت» تمیز: تاریخ شمسی + ساعت تهران، مثل «1405/10/08 08:42».
+// «زمان ثبت» تمیز: تاریخ شمسی + ساعت تهران، مثل «۱۴۰۵/۱۰/۰۸ ۰۸:۴۲».
 // ورودی می‌تواند همین فرمت تمیز، رشته ISO (2026-12-29T05:12:23.533Z)
 // یا شیء Date باشد. اگر قابل فهم نبود، رشته خالی برمی‌گردد.
 function cleanCreatedAt_(value) {
   if (!value) return '';
   var str = String(value).trim();
-  if (/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(str)) return str;
+  if (/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/.test(str)) return str;
+  if (/^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}$/.test(str)) return faDigits_(str);
   var d = (value && typeof value.getTime === 'function') ? value : new Date(str);
   if (!d || isNaN(d.getTime())) return '';
   var y, mo, da, hh, mi;
@@ -287,7 +300,7 @@ function cleanCreatedAt_(value) {
     y = t.getUTCFullYear(); mo = t.getUTCMonth() + 1; da = t.getUTCDate();
     hh = t.getUTCHours(); mi = t.getUTCMinutes();
   }
-  return shamsiFields_(y, mo, da).dateShamsi + ' ' + pad2_(hh) + ':' + pad2_(mi);
+  return shamsiFields_(y, mo, da).dateShamsi + ' ' + faDigits_(pad2_(hh) + ':' + pad2_(mi));
 }
 
 // سلول تاریخ ممکن است متن ISO یا شیء Date باشد (شیت خودش تبدیل می‌کند).
@@ -310,7 +323,7 @@ function shamsiFromCell_(cell) {
 function shamsiFor_(x) {
   if (x.dateShamsi && x.monthShamsi && x.monthNameShamsi) {
     return {
-      dateShamsi: String(x.dateShamsi),
+      dateShamsi: faDigits_(x.dateShamsi), // ارقام فارسی تا شیت تاریخ فرض نکند
       monthShamsi: String(x.monthShamsi),
       monthNameShamsi: String(x.monthNameShamsi)
     };
@@ -379,7 +392,7 @@ function faDigits_(s) {
 function shamsiFields_(gy, gm, gd) {
   var j = gregorianToJalali_(gy, gm, gd);
   return {
-    dateShamsi: j.jy + '/' + pad2_(j.jm) + '/' + pad2_(j.jd),
+    dateShamsi: faDigits_(j.jy + '/' + pad2_(j.jm) + '/' + pad2_(j.jd)),
     monthShamsi: j.jy + '-' + pad2_(j.jm),
     monthNameShamsi: SHAMSI_MONTHS_[j.jm - 1] + ' ' + faDigits_(j.jy)
   };
