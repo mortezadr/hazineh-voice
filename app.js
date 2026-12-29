@@ -310,9 +310,9 @@ function renderFixed() {
       <div class="fixed-title">${escapeHtml(f.title)}</div>
       <div class="fixed-sub"><span class="e-cat">${escapeHtml(catLabel(f.category))}</span>` + cardChipHtml(f) +
       `<span class="e-amount">${faNum(f.amount)} تومان</span></div>
-      <div class="fixed-meta">${status} · ${dueText}</div>
-      <div class="fixed-actions">${actions}</div>
-    </div>`;
+      <div class="fixed-meta"><span class="fixed-meta-text">${status} · ${dueText}</span>${manage ? "" : actions}</div>` +
+      (manage ? `<div class="fixed-actions">${actions}</div>` : "") +
+    `</div>`;
   };
   if (mainBox) {
     mainBox.innerHTML = fixedItems.map(f => itemHtml(f, false)).join("");

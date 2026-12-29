@@ -176,14 +176,15 @@ form#fixed-form .preview-row{margin-bottom:0}
 .fixed-sub .e-card{font-size:12px;color:#7c2d12;background:#ffedd5;
   padding:3px 10px;border-radius:999px;white-space:nowrap;font-weight:700}
 .fixed-sub .e-amount{font-weight:800;white-space:nowrap;margin-inline-start:auto}
-.fixed-meta{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.85}
+.fixed-meta{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.85}
+.fixed-meta-text{min-width:0}
 .fixed-meta .overdue{color:var(--red);font-weight:800}
 .fixed-meta .paid{color:var(--teal-700);font-weight:800}
 .fixed-actions{display:flex;gap:8px;margin-top:10px}
 .fixed-actions .e-del,.fixed-actions .e-edit{border:none;background:#f4faf8;border-radius:10px;
   cursor:pointer;font-size:16px;padding:8px 12px;line-height:1}
 .fixed-actions .e-edit{color:var(--teal-700)}
-.btn.pay{width:100%;padding:11px 16px;font-size:14.5px}
+.btn.pay{width:auto;flex:none;margin-inline-start:auto;padding:6px 13px;font-size:13px;border-radius:999px;white-space:nowrap}
 .fixed-item.compact{padding:12px 4px}
 .btn.pay.paid{background:#d1fae5;border-color:#6ee7b7;color:#065f46;box-shadow:none}
 /* ---------- misc ---------- */
