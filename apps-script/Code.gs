@@ -54,7 +54,8 @@ function doPost(e) {
     lock.waitLock(30000);
     try {
       var sheet = getSheet_();
-      var migrated = ensureLayout_(sheet); // ستون‌های شمسی + پر کردن ردیف‌های قبلی
+      var layout = ensureLayout_(sheet); // ستون‌های شمسی + تعمیر ردیف‌های قبلی
+      var migrated = layout.migrated, repaired = layout.repaired;
       var lastRow = sheet.getLastRow();
       var existing = {};
       if (lastRow > 1) {
@@ -79,10 +80,14 @@ function doPost(e) {
         ]);
       }
       if (rows.length) {
-        sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, HEADERS.length).setValues(rows);
+        var startRow = sheet.getLastRow() + 1;
+        // قبل از نوشتن، ستون‌های تاریخ متن شوند تا شیت «1405/10/08»
+        // را تاریخ میلادی فرض نکند و به عدد (مثل -180513) تبدیل نکند.
+        applyTextFormat_(sheet, startRow, rows.length);
+        sheet.getRange(startRow, 1, rows.length, HEADERS.length).setValues(rows);
       }
       return jsonOut_({
-        ok: true, added: rows.length, migrated: migrated,
+        ok: true, added: rows.length, migrated: migrated, repaired: repaired,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {
@@ -101,6 +106,7 @@ function getSheet_() {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
+    applyTextFormat_(sheet, 2, Math.max(sheet.getMaxRows() - 1, 1));
   }
   return sheet;
 }
@@ -114,7 +120,8 @@ function ensureLayout_(sheet) {
     sheet.appendRow(HEADERS);
     sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
-    return 0;
+    applyTextFormat_(sheet, 2, Math.max(sheet.getMaxRows() - 1, 1));
+    return { migrated: 0, repaired: 0 };
   }
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0]
@@ -125,19 +132,29 @@ function ensureLayout_(sheet) {
     ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
 
   if (isNew) {
-    // قالب جدید است؛ فقط ردیف‌هایی که شمسی‌شان خالی مانده پر شوند.
-    var filled = 0, dirty = false;
+    // قالب جدید است؛ ردیف‌های خالی پر و ردیف‌های خراب تعمیر شوند.
+    // خراب یعنی شیت «1405/10/08» را تاریخ فرض کرده و عددی مثل
+    // -180513 ذخیره کرده، یا فرمت ماه شمسی به‌هم ریخته است.
+    var filled = 0, repaired = 0, dirty = false;
     data.forEach(function (row) {
-      if (!row[2] || !row[3]) {
+      var badDate = !/^\d{4}\/\d{2}\/\d{2}$/.test(String(row[2] || ''));
+      var badMonth = !/^\d{4}-\d{2}$/.test(String(row[3] || ''));
+      if (badDate || badMonth || !row[4]) {
         var sh = shamsiFromCell_(row[1]);
         if (sh) {
+          var wasCorrupt = (row[2] !== '' && row[2] != null && badDate) ||
+            (row[3] !== '' && row[3] != null && badMonth);
+          row[1] = dateText_(row[1]);
           row[2] = sh.dateShamsi; row[3] = sh.monthShamsi; row[4] = sh.monthNameShamsi;
-          filled++; dirty = true;
+          if (wasCorrupt) repaired++; else filled++;
+          dirty = true;
         }
       }
     });
+    // همیشه فرمت متن روی ستون‌های تاریخ اعمال شود (پیشگیری از خرابی بعدی)
+    applyTextFormat_(sheet, 2, Math.max(data.length, 1));
     if (dirty) sheet.getRange(2, 1, data.length, HEADERS.length).setValues(data);
-    return filled;
+    return { migrated: filled, repaired: repaired };
   }
 
   // قالب قدیمی/ناشناخته: ستون‌ها با اسم سرستون پیدا می‌شوند.
@@ -169,8 +186,15 @@ function ensureLayout_(sheet) {
   sheet.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]);
   sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
   sheet.setFrozenRows(1);
+  applyTextFormat_(sheet, 2, Math.max(newData.length, 1));
   if (newData.length) sheet.getRange(2, 1, newData.length, HEADERS.length).setValues(newData);
-  return migrated;
+  return { migrated: migrated, repaired: 0 };
+}
+
+// ستون‌های B تا D (تاریخ میلادی، تاریخ شمسی، ماه شمسی) باید متن
+// بمانند؛ وگرنه شیت «1405/10/08» را تاریخ فرض و به عدد تبدیل می‌کند.
+function applyTextFormat_(sheet, startRow, numRows) {
+  if (numRows > 0) sheet.getRange(startRow, 2, numRows, 3).setNumberFormat('@');
 }
 
 // سلول تاریخ ممکن است متن ISO یا شیء Date باشد (شیت خودش تبدیل می‌کند).

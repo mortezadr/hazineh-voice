@@ -169,7 +169,8 @@ async function syncToSheet(manual) {
     pending.forEach(e => synced.add(e.id));
     saveSyncedIds(synced);
     sheetStatus(`✅ همگام شد: ${faNum(data.added)} هزینه جدید به شیت اضافه شد (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
-      (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : ""));
+      (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
+      (data.repaired ? ` تاریخ شمسی ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
     return true;
   } catch (err) {
     sheetStatus("⚠️ همگام‌سازی نشد: " + err.message + " — هزینه‌ها روی گوشی هستن و بعداً می‌تونی دوباره بفرستی.");
