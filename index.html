@@ -21,6 +21,11 @@
   <p class="sub">بگو چی خرج کردی یا چی درآمد داشتی، خودش ثبت می‌کنه</p>
 </header>
 <main>
+  <section class="card" id="restore-banner" hidden>
+    <h2>♻️ داده‌هات توی گوگل‌شیت هستن</h2>
+    <p class="hint">روی این گوشی چیزی ثبت نشده، ولی اتصال گوگل‌شیت تنظیم شده. اگه برنامه رو حذف و دوباره اضافه کردی، با بازیابی از شیت همهٔ هزینه‌ها، درآمدها و هزینه‌های ثابتت برمی‌گردن.</p>
+    <button id="restore-banner-btn" class="btn primary wide">♻️ بازیابی از شیت</button>
+  </section>
   <section class="card" id="voice-card">
     <div id="model-status" class="status">در حال آماده‌سازی موتور تبدیل گفتار…</div>
     <div id="dl-wrap" hidden><progress id="dl" value="0" max="1"></progress><span id="dl-text"></span></div>
@@ -83,7 +88,8 @@
   <section class="card">
     <details id="sheet-settings">
       <summary>🔗 اتصال به گوگل شیت</summary>
-      <p class="hint">اگه اتصال رو تنظیم کنی، هزینه‌ها و درآمدها به گوگل‌شیت خودت هم فرستاده می‌شن (راهنمای ساختش توی README مخزن برنامه‌ست). آدرس و رمز فقط روی همین گوشی ذخیره می‌شن.</p>
+      <p class="hint">اگه اتصال رو تنظیم کنی، هزینه‌ها و درآمدها به گوگل‌شیت خودت هم فرستاده می‌شن (راهنمای ساختش توی README مخزن برنامه‌ست). آدرس و رمز فقط روی همین گوشی ذخیره می‌شن.<br>
+      اگه برنامه رو از صفحه اصلی حذف و دوباره اضافه کردی، داده‌های روی گوشی پاک می‌شن؛ آدرس و رمز رو دوباره وارد کن و «بازیابی از شیت» رو بزن تا هزینه‌ها، درآمدها و هزینه‌های ثابتت از شیت برگردن. موردی که هیچ‌وقت به شیت همگام نشده باشه قابل بازیابی نیست.</p>
       <form id="sheet-form">
         <input id="s-url" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
         <input id="s-token" type="password" dir="ltr" placeholder="رمز (TOKEN)" autocomplete="off">
@@ -93,13 +99,14 @@
         </div>
       </form>
       <button id="s-sync" class="btn primary wide">🔄 همگام‌سازی با شیت</button>
+      <button id="s-restore" class="btn wide">♻️ بازیابی از شیت</button>
       <div id="s-status" class="status"></div>
     </details>
   </section>
   <footer>
     <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۲۱</p>
+    نسخه ۲۲</p>
   </footer>
 </main>
 <script src="parser.js"></script>

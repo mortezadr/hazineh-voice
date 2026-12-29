@@ -613,7 +613,59 @@
     return { news: news, updates: updates, deletes: q.deletes.slice() };
   }
 
-  var api = { jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  /* ---------- بازیابی از گوگل‌شیت (توابع خالص) ---------- */
+  // مورد برگشتی از شیت به قالب ذخیرهٔ گوشی تبدیل می‌شود. ساعت روی
+  // ظهر گذاشته می‌شود تا اختلاف ساعت روز را جابه‌جا نکند.
+  function restoredEntry(r) {
+    if (!r || r.id == null || !String(r.title || "").trim()) return null;
+    var amount = Math.round(Number(r.amount) || 0);
+    var m = String(r.dateISO || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!amount || !m) return null;
+    var ts = new Date(+m[1], +m[2] - 1, +m[3], 12, 0, 0).getTime();
+    if (!isFinite(ts)) return null;
+    var type = r.type === "income" ? "income" : "expense";
+    return { id: String(r.id), amount: amount, title: String(r.title).trim(),
+      category: normalizeCategory(r.category) || (type === "income" ? "سایر درآمد" : "سایر"),
+      type: type, ts: ts };
+  }
+  // ادغام بازیابی: موردهای گمشده از شیت اضافه می‌شوند؛ موردی که
+  // روی گوشی هست دست نمی‌خورد (نسخهٔ گوشی برنده است) و مورد
+  // فقط-روی-گوشی هرگز حذف نمی‌شود.
+  function mergeRestoredEntries(local, restored) {
+    var byId = {}, out = [];
+    (local || []).forEach(function (e) {
+      if (e && e.id != null) { byId[String(e.id)] = true; out.push(e); }
+    });
+    var added = 0, skipped = 0, restoredIds = [];
+    (restored || []).forEach(function (r) {
+      var e = restoredEntry(r);
+      if (!e) { skipped++; return; }
+      restoredIds.push(e.id);
+      if (byId[e.id]) { skipped++; return; }
+      byId[e.id] = true; out.push(e); added++;
+    });
+    return { entries: out, added: added, skipped: skipped, restoredIds: restoredIds };
+  }
+  function mergeRestoredFixed(local, restored) {
+    var byId = {}, out = [];
+    (local || []).forEach(function (f) {
+      if (f && f.id != null) { byId[String(f.id)] = true; out.push(f); }
+    });
+    var added = 0, skipped = 0;
+    (restored || []).forEach(function (r) {
+      var amount = Math.round(Number(r && r.amount) || 0);
+      if (!r || r.id == null || !String(r.title || "").trim() || !amount ||
+          byId[String(r.id)]) { skipped++; return; }
+      byId[String(r.id)] = true;
+      out.push({ id: String(r.id), title: String(r.title).trim(), amount: amount,
+        category: normalizeCategory(r.category) || "سایر",
+        dueDay: normalizeDueDay(r.dueDay) });
+      added++;
+    });
+    return { items: out, added: added, skipped: skipped };
+  }
+
+  var api = { jalaliToGregorian: jalaliToGregorian, shamsiDateLabel: shamsiDateLabel, extractSpokenDates: extractSpokenDates, shamsiMonthKey: shamsiMonthKey, normalizeDueDay: normalizeDueDay, fixedPaidEntry: fixedPaidEntry, nextFixedDue: nextFixedDue, fixedSummary: fixedSummary, normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, restoredEntry: restoredEntry, mergeRestoredEntries: mergeRestoredEntries, mergeRestoredFixed: mergeRestoredFixed, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);

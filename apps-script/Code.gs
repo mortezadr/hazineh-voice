@@ -29,16 +29,26 @@
 // رویش چیزی نمی‌نویسد. تاریخ شمسی با ارقام فارسی نوشته می‌شود
 // (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند.
 //
+// بازیابی: اگر برنامه از صفحه اصلی گوشی حذف و دوباره اضافه شود،
+// داده‌های روی گوشی پاک می‌شوند ولی شیت سر جاست. دکمه «بازیابی
+// از شیت» در برنامه همهٔ ردیف‌های «هزینه‌ها» را برمی‌گرداند.
+// هزینه‌های ثابت ماهانه هم با هر همگام‌سازی در برگهٔ جداگانهٔ
+// «هزینه‌های ثابت» پشتیبان گرفته می‌شوند تا موقع بازیابی برگردند.
+//
 // ⚠️ رمز (TOKEN) یک راز مشترک است: هرکس آدرس و رمز را داشته باشد
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 18;
+var SCRIPT_VERSION = 19;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
 var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', 'ماه شمسی', 'نام ماه شمسی',
   'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
+var FIXED_SHEET_NAME = 'هزینه‌های ثابت';
+var FIXED_HEADERS = ['شناسه', 'عنوان', 'مبلغ (تومان)', 'دسته', 'روز سررسید'];
+var INCOME_CATS_ = ['حقوق', 'هدیه و پاداش', 'سرمایه‌گذاری',
+  'اجاره دریافتی', 'کار جانبی', 'سایر درآمد'];
 
 function jsonOut_(obj) {
   return ContentService
@@ -114,6 +124,12 @@ function doPost(e) {
     try {
       var sheet = getSheet_();
       var layout = ensureLayout_(sheet); // ستون‌های گمشده + تعمیر ردیف‌های قبلی
+      // بازیابی از شیت: همهٔ ردیف‌ها + هزینه‌های ثابت برگردانده
+      // می‌شوند تا بعد از حذف و اضافه‌کردن دوبارهٔ برنامه روی گوشی،
+      // داده‌ها برگردند. فقط خواندن است و چیزی در شیت عوض نمی‌شود.
+      if (body.action === 'restore') {
+        return jsonOut_(restoreData_(sheet, layout));
+      }
       var col = layout.col, width = layout.width;
       // نقشه شناسه ← شماره ردیف (ستون شناسه با اسم سرستون پیدا می‌شود)
       function idRowMap_() {
@@ -204,10 +220,20 @@ function doPost(e) {
         delRows.forEach(function (r) { sheet.deleteRow(r); deleted++; });
       }
 
+      // پشتیبان هزینه‌های ثابت: با هر همگام‌سازی در برگهٔ جداگانه
+      // ذخیره می‌شوند. best-effort است؛ اگر نشد، همگام‌سازی اصلی
+      // هزینه‌ها نباید قطع شود.
+      var fixedBackedUp = null;
+      if (Array.isArray(body.fixedExpenses)) {
+        try { fixedBackedUp = backupFixed_(body.fixedExpenses); }
+        catch (e) { fixedBackedUp = null; }
+      }
+
       return jsonOut_({
         ok: true, version: SCRIPT_VERSION, added: rows.length, updated: updated, deleted: deleted,
         migrated: layout.migrated, repaired: layout.repaired,
         columnsAdded: layout.columnsAdded || [],
+        fixedBackedUp: fixedBackedUp,
         total: Math.max(0, sheet.getLastRow() - 1)
       });
     } finally {
@@ -216,6 +242,103 @@ function doPost(e) {
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err && err.message || err) });
   }
+}
+
+/* ---------- بازیابی از شیت + پشتیبان هزینه‌های ثابت ---------- */
+// همهٔ ردیف‌های برگهٔ «هزینه‌ها» به شکل موردهای برنامه برگردانده
+// می‌شوند. درآمد از پیشوند «درآمد:» در عنوان (که حذف می‌شود) یا
+// از دستهٔ درآمدی شناخته می‌شود. تاریخ از ستون «تاریخ میلادی»
+// خوانده می‌شود؛ سلولش ممکن است متن، شیء Date یا عدد سریال باشد.
+function restoreData_(sheet, layout) {
+  var col = layout.col, width = layout.width;
+  var lastRow = sheet.getLastRow();
+  var entries = [], seen = {};
+  if (lastRow > 1) {
+    var data = sheet.getRange(2, 1, lastRow - 1, width).getValues();
+    data.forEach(function (row) {
+      var id = String(row[col['شناسه']] || '').trim();
+      if (!id || seen[id]) return;
+      var rawTitle = String(row[col['عنوان']] || '').trim();
+      var category = String(row[col['دسته']] || '').trim();
+      var isIncome = rawTitle.indexOf(INCOME_PREFIX_) === 0 ||
+        INCOME_CATS_.indexOf(category) !== -1;
+      var title = isIncome ? titleForType_(rawTitle, 'هزینه') : rawTitle;
+      var amount = Number(enDigits_(String(row[col['مبلغ (تومان)']] || ''))
+        .replace(/[^0-9.]/g, '')) || 0;
+      var dateISO = dateText_(row[col['تاریخ میلادی']]);
+      if (!title || !amount || !/^\d{4}-\d{2}-\d{2}$/.test(dateISO)) return;
+      seen[id] = true;
+      entries.push({
+        id: id, dateISO: dateISO, amount: Math.round(amount),
+        title: title,
+        category: category || (isIncome ? 'سایر درآمد' : 'سایر'),
+        type: isIncome ? 'income' : 'expense'
+      });
+    });
+  }
+  var fixed = [];
+  try { fixed = readFixed_(); } catch (e) { fixed = []; }
+  return { ok: true, version: SCRIPT_VERSION, action: 'restore',
+           entries: entries, fixedExpenses: fixed, total: entries.length };
+}
+
+// هزینه‌های ثابت در برگهٔ سادهٔ جداگانه («هزینه‌های ثابت») نگه
+// داشته می‌شوند و با هر همگام‌سازی کل محتوایش جایگزین می‌شود.
+// این برگه جدول تایپ‌شده نیست، پس نوشتن گروهی رویش آزاد است.
+function backupFixed_(list) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FIXED_SHEET_NAME);
+  if (!sheet) sheet = ss.insertSheet(FIXED_SHEET_NAME);
+  var rows = [FIXED_HEADERS.slice()];
+  (list || []).forEach(function (f) {
+    if (!f || !f.id || !String(f.title || '').trim()) return;
+    var due = Math.round(Number(f.dueDay) || 0);
+    rows.push([String(f.id), String(f.title).trim(),
+      Math.round(Number(f.amount) || 0), String(f.category || 'سایر'),
+      (due >= 1 && due <= 31) ? due : '']);
+  });
+  var oldLast = sheet.getLastRow();
+  sheet.getRange(1, 1, rows.length, FIXED_HEADERS.length).setValues(rows);
+  // ردیف‌های اضافهٔ پشتیبان قبلی خالی می‌شوند تا موقع بازیابی
+  // هزینه ثابت حذف‌شده برنگردد.
+  if (oldLast > rows.length) {
+    var blank = [];
+    for (var i = rows.length; i < oldLast; i++)
+      blank.push(['', '', '', '', '']);
+    sheet.getRange(rows.length + 1, 1, blank.length, FIXED_HEADERS.length)
+      .setValues(blank);
+  }
+  try { sheet.getRange(1, 1, 1, FIXED_HEADERS.length).setFontWeight('bold'); } catch (e) {}
+  try { sheet.setFrozenRows(1); } catch (e) {}
+  return rows.length - 1;
+}
+
+function readFixed_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(FIXED_SHEET_NAME);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var data = sheet.getRange(1, 1, sheet.getLastRow(), FIXED_HEADERS.length)
+    .getValues();
+  var header = data[0].map(function (v) { return String(v || '').trim(); });
+  var idx = {};
+  FIXED_HEADERS.forEach(function (h, i) {
+    var at = header.indexOf(h);
+    idx[h] = at === -1 ? i : at;
+  });
+  var out = [], seen = {};
+  data.slice(1).forEach(function (row) {
+    var id = String(row[idx['شناسه']] || '').trim();
+    var title = String(row[idx['عنوان']] || '').trim();
+    var amount = Number(enDigits_(String(row[idx['مبلغ (تومان)']] || ''))
+      .replace(/[^0-9.]/g, '')) || 0;
+    if (!id || seen[id] || !title || !amount) return;
+    seen[id] = true;
+    var due = Math.round(Number(row[idx['روز سررسید']]) || 0);
+    out.push({ id: id, title: title, amount: Math.round(amount),
+      category: String(row[idx['دسته']] || '').trim() || 'سایر',
+      dueDay: (due >= 1 && due <= 31) ? due : null });
+  });
+  return out;
 }
 
 function getSheet_() {
@@ -470,6 +593,11 @@ function cleanCreatedAt_(value) {
 function dateParts_(cell) {
   if (cell && typeof cell.getFullYear === 'function' && !isNaN(cell)) {
     return { y: cell.getFullYear(), m: cell.getMonth() + 1, d: cell.getDate() };
+  }
+  // عدد سریال شیت (روز از ۱۸۹۹-۱۲-۳۰) هم ممکن است برگردد.
+  if (typeof cell === 'number' && cell > 20000 && cell < 80000) {
+    var sd = new Date(Date.UTC(1899, 11, 30) + Math.floor(cell) * 86400000);
+    return { y: sd.getUTCFullYear(), m: sd.getUTCMonth() + 1, d: sd.getUTCDate() };
   }
   var m = String(cell || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
   return m ? { y: +m[1], m: +m[2], d: +m[3] } : null;

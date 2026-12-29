@@ -77,6 +77,7 @@ function renderList() {
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => showEditForm(b.dataset.edit));
   renderFixed();
   renderReport();
+  if (typeof renderRestoreBanner === "function") renderRestoreBanner();
 }
 
 
@@ -245,7 +246,7 @@ function renderFixed() {
     if (!f || !confirm(`هزینه ثابت «${f.title}» از لیست حذف بشه؟\nپرداخت‌های قبلی‌اش در هزینه‌ها می‌مونن.`)) return;
     fixedItems = fixedItems.filter(x => x.id !== f.id);
     if (editingFixedId === f.id) resetFixedForm();
-    saveFixed(fixedItems); renderFixed();
+    saveFixed(fixedItems); renderFixed(); autoSyncSheet();
   });
   box.querySelectorAll("[data-fedit]").forEach(b => b.onclick = () => {
     const f = fixedItems.find(x => x.id === b.dataset.fedit);
@@ -291,7 +292,7 @@ $("fixed-form").addEventListener("submit", ev => {
     fixedItems.push({ id: "fx" + Date.now() + Math.random().toString(36).slice(2, 7),
       title, amount, category: $("f-category").value, dueDay });
   }
-  saveFixed(fixedItems); resetFixedForm(); renderFixed();
+  saveFixed(fixedItems); resetFixedForm(); renderFixed(); autoSyncSheet();
 });
 
 /* ---------- Google Sheets sync (Apps Script Web App) ---------- */
@@ -344,7 +345,12 @@ async function syncToSheet(manual) {
         token: cfg.token,
         expenses: plan.news.map(toSheetRow),
         updates: plan.updates.map(toSheetRow),
-        deletes: plan.deletes
+        deletes: plan.deletes,
+        // پشتیبان هزینه‌های ثابت؛ اسکریپت در برگهٔ جداگانه نگهشان
+        // می‌دارد تا موقع بازیابی از شیت برگردند.
+        fixedExpenses: fixedItems.map(f => ({ id: f.id, title: f.title,
+          amount: f.amount, category: window.HazinehParser.normalizeCategory(f.category),
+          dueDay: f.dueDay || null }))
       })
     });
     const data = await r.json().catch(() => null);
@@ -381,6 +387,62 @@ function autoSyncSheet() {
   if (cfg.url && cfg.token && navigator.onLine) syncToSheet(false).catch(() => {});
 }
 
+
+/* ---------- بازیابی از شیت (بعد از حذف و اضافه‌کردن دوباره برنامه) ---------- */
+function renderRestoreBanner() {
+  const banner = $("restore-banner");
+  if (!banner) return;
+  const cfg = loadSheetCfg();
+  // اگر گوشی خالی است ولی اتصال شیت تنظیم شده، احتمالاً برنامه حذف
+  // و دوباره اضافه شده و داده‌ها در شیت‌اند؛ بازیابی را پیشنهاد بده.
+  banner.hidden = !(expenses.length === 0 && cfg.url && cfg.token);
+}
+async function restoreFromSheet() {
+  const cfg = loadSheetCfg();
+  if (!cfg.url || !cfg.token) {
+    sheetStatus("⚠️ اول آدرس و رمز اتصال رو وارد و ذخیره کن؛ بعد «بازیابی از شیت» رو بزن.");
+    return false;
+  }
+  if (!navigator.onLine) { sheetStatus("⚠️ اینترنت نیست؛ بعداً دوباره بازیابی کن."); return false; }
+  if (expenses.length &&
+      !confirm("موردهای شیت با داده‌های روی گوشی ادغام می‌شن؛ چیزی از روی گوشی حذف نمی‌شه. ادامه بدم؟"))
+    return false;
+  sheetStatus("در حال بازیابی از شیت…");
+  try {
+    const r = await fetch(cfg.url, {
+      method: "POST", mode: "cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ token: cfg.token, action: "restore" })
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data || !data.ok)
+      throw new Error((data && data.error) || ("HTTP " + r.status));
+    if (!Array.isArray(data.entries))
+      throw new Error("نسخه اسکریپت قدیمیه و بازیابی نداره؛ کد نسخه ۱۹ رو بچسبون و Deploy جدید بساز.");
+    const P = window.HazinehParser;
+    const merged = P.mergeRestoredEntries(expenses, data.entries);
+    expenses = merged.entries;
+    saveExpenses(expenses);
+    // موردهای بازیابی‌شده از شیت آمده‌اند؛ همگام حساب می‌شوند تا
+    // دوباره به شیت فرستاده نشوند.
+    const synced = loadSyncedIds();
+    merged.restoredIds.forEach(id => synced.add(id));
+    saveSyncedIds(synced);
+    const mergedFixed = P.mergeRestoredFixed(fixedItems, data.fixedExpenses || []);
+    fixedItems = mergedFixed.items;
+    saveFixed(fixedItems);
+    renderList();
+    sheetStatus(`♻️ بازیابی انجام شد: ${faNum(merged.added)} هزینه/درآمد` +
+      (mergedFixed.added ? ` و ${faNum(mergedFixed.added)} هزینه ثابت` : "") +
+      ` از شیت برگشت.` +
+      (merged.skipped ? ` (${faNum(merged.skipped)} مورد از قبل روی گوشی بود یا نامعتبر بود.)` : ""));
+    return true;
+  } catch (err) {
+    sheetStatus("⚠️ بازیابی نشد: " + err.message);
+    return false;
+  }
+}
+
 (function initSheetSettings() {
   const cfg = loadSheetCfg();
   if (cfg.url) $("s-url").value = cfg.url;
@@ -396,6 +458,7 @@ function autoSyncSheet() {
     if (!url || !token) { sheetStatus("⚠️ آدرس و رمز هر دو لازمن."); return; }
     localStorage.setItem(SHEET_CFG_KEY, JSON.stringify({ url, token }));
     sheetStatus("✅ اتصال ذخیره شد. حالا «تست اتصال» رو بزن.");
+    renderRestoreBanner();
   });
   $("s-test").onclick = async () => {
     const url = $("s-url").value.trim() || loadSheetCfg().url;
@@ -405,12 +468,12 @@ function autoSyncSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 18)
+        if (data.version >= 19)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۱۸) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۱۹) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -419,6 +482,10 @@ function autoSyncSheet() {
     }
   };
   $("s-sync").onclick = () => syncToSheet(true);
+  $("s-restore").onclick = () => restoreFromSheet();
+  const bannerBtn = $("restore-banner-btn");
+  if (bannerBtn) bannerBtn.onclick = () => restoreFromSheet();
+  renderRestoreBanner();
 })();
 
 /* ---------- preview cards (confirm before save) ---------- */
