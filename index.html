@@ -16,37 +16,39 @@
 <body>
 <header>
   <h1>💰 هزینه‌یار صوتی</h1>
-  <p class="sub">بگو چی خرج کردی، خودش ثبت می‌کنه</p>
+  <p class="sub">بگو چی خرج کردی یا چی درآمد داشتی، خودش ثبت می‌کنه</p>
 </header>
 <main>
   <section class="card" id="voice-card">
     <div id="model-status" class="status">در حال آماده‌سازی موتور تبدیل گفتار…</div>
     <div id="dl-wrap" hidden><progress id="dl" value="0" max="1"></progress><span id="dl-text"></span></div>
     <button id="mic" class="mic" disabled aria-label="شروع ضبط صدا">🎤</button>
-    <div id="mic-label" class="mic-label">برای گفتن هزینه، دکمه رو بزن</div>
+    <div id="mic-label" class="mic-label">برای گفتن هزینه یا درآمد، دکمه رو بزن</div>
     <div id="transcript" class="transcript" hidden></div>
     <div id="preview"></div>
   </section>
   <section class="card">
     <h2>➕ ثبت دستی</h2>
     <form id="manual-form">
-      <input id="m-title" type="text" placeholder="عنوان (مثلاً سیب)" autocomplete="off">
+      <input id="m-title" type="text" placeholder="عنوان (مثلاً سیب یا حقوق)" autocomplete="off">
       <input id="m-amount" type="number" inputmode="numeric" placeholder="مبلغ به تومان" min="1">
+      <select id="m-type" aria-label="نوع"></select>
       <select id="m-category"></select>
-      <button type="submit" class="btn primary">ثبت هزینه</button>
+      <button type="submit" class="btn primary" id="m-submit">ثبت هزینه</button>
     </form>
   </section>
   <section class="card">
     <div class="totals">
-      <div><span class="t-label">امروز</span><strong id="today-total">۰ تومان</strong></div>
-      <div><span class="t-label">این ماه</span><strong id="month-total">۰ تومان</strong></div>
+      <div><span class="t-label">💰 درآمد این ماه</span><strong id="month-income" class="pos">۰ تومان</strong></div>
+      <div><span class="t-label">💸 هزینه این ماه</span><strong id="month-expense">۰ تومان</strong></div>
+      <div><span class="t-label">مانده ماه</span><strong id="month-balance" class="pos">۰ تومان</strong></div>
     </div>
     <div class="row">
-      <h2>🧾 هزینه‌ها</h2>
+      <h2>🧾 هزینه‌ها و درآمدها</h2>
       <button id="export" class="btn small">خروجی اکسل (CSV)</button>
     </div>
     <div id="list"></div>
-    <p id="empty" class="empty">هنوز هزینه‌ای ثبت نشده. اولین هزینه رو با صدا بگو 🎤</p>
+    <p id="empty" class="empty">هنوز چیزی ثبت نشده. اولین هزینه یا درآمد رو با صدا بگو 🎤</p>
   </section>
   <section class="card" id="report-card">
     <h2>📊 گزارش ماهانه</h2>
@@ -60,7 +62,7 @@
   <section class="card">
     <details id="sheet-settings">
       <summary>🔗 اتصال به گوگل شیت</summary>
-      <p class="hint">اگه اتصال رو تنظیم کنی، هزینه‌ها به گوگل‌شیت خودت هم فرستاده می‌شن (راهنمای ساختش توی README مخزن برنامه‌ست). آدرس و رمز فقط روی همین گوشی ذخیره می‌شن.</p>
+      <p class="hint">اگه اتصال رو تنظیم کنی، هزینه‌ها و درآمدها به گوگل‌شیت خودت هم فرستاده می‌شن (راهنمای ساختش توی README مخزن برنامه‌ست). آدرس و رمز فقط روی همین گوشی ذخیره می‌شن.</p>
       <form id="sheet-form">
         <input id="s-url" type="url" dir="ltr" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
         <input id="s-token" type="password" dir="ltr" placeholder="رمز (TOKEN)" autocomplete="off">
@@ -74,9 +76,9 @@
     </details>
   </section>
   <footer>
-    <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
+    <p>صدا فقط روی گوشی خودت پردازش می‌شه. هزینه‌ها و درآمدها روی گوشی ذخیره می‌شن و فقط اگه اتصال گوگل‌شیت رو تنظیم کنی، به شیت خودت فرستاده می‌شن.<br>
     موتور تبدیل گفتار: <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noopener">tinyasr</a> (GPL-3.0)<br>
-    نسخه ۱۳</p>
+    نسخه ۱۴</p>
   </footer>
 </main>
 <script src="parser.js"></script>

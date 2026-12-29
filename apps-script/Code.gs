@@ -19,9 +19,10 @@
 // می‌ماند. با اولین همگام‌سازی، ستون‌های شمسی به ردیف‌های قبلی
 // هم خودکار اضافه می‌شوند.
 //
-// این نسخه علاوه بر ثبت هزینه جدید، ویرایش و حذف هزینه‌ها را هم
-// با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
-// را خودکار تعمیر می‌کند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
+// این نسخه علاوه بر ثبت هزینه و درآمد جدید، ویرایش و حذف آن‌ها را
+// هم با شیت همگام می‌کند و تاریخ‌های شمسی خراب و «زمان ثبت» قدیمی
+// را خودکار تعمیر می‌کند. ستون «نوع» (هزینه/درآمد) خودکار به
+// شیت‌های قبلی اضافه می‌شود و ردیف‌های قدیمی «هزینه» حساب می‌شوند. تاریخ شمسی با ارقام فارسی نوشته می‌شود
 // (۱۴۰۵/۱۰/۰۸) تا شیت آن را تاریخ میلادی فرض نکند؛ در جدول‌های
 // تایپ‌شدهٔ گوگل‌شیت (typed column) هم همگام‌سازی قطع نمی‌شود.
 //
@@ -29,12 +30,12 @@
 // می‌تواند ردیف به شیت اضافه/ویرایش/حذف کند. آن را به اشتراک نگذارید.
 // ============================================================
 
-var SCRIPT_VERSION = 13;
+var SCRIPT_VERSION = 14;
 var TOKEN = 'CHANGE_ME'; // ← این را به رمز دلخواه خودتان تغییر دهید
 
 var SHEET_NAME = 'هزینه‌ها';
 var HEADERS = ['شناسه', 'تاریخ میلادی', 'تاریخ شمسی', 'ماه شمسی', 'نام ماه شمسی',
-  'مبلغ (تومان)', 'عنوان', 'دسته', 'زمان ثبت'];
+  'مبلغ (تومان)', 'عنوان', 'دسته', 'نوع', 'زمان ثبت'];
 
 function jsonOut_(obj) {
   return ContentService
@@ -83,6 +84,7 @@ function doPost(e) {
           Number(x.amount) || 0,
           String(x.title || ''),
           String(x.category || ''),
+          typeText_(x.type),
           // در ویرایش، «زمان ثبت» اصلی ردیف حفظ می‌شود.
           keepCreatedAt || cleanCreatedAt_(x.createdAtLocal) ||
             cleanCreatedAt_(x.createdAt) || ''
@@ -117,7 +119,7 @@ function doPost(e) {
           if (!uid) continue;
           var uRow = mapU[uid];
           if (uRow) {
-            var keep = sheet.getRange(uRow, 9, 1, 1).getValues()[0][0];
+            var keep = sheet.getRange(uRow, 10, 1, 1).getValues()[0][0];
             sheet.getRange(uRow, 1, 1, HEADERS.length)
               .setValues([rowFor_(ux, cleanCreatedAt_(keep) || String(keep || ''))]);
           } else {
@@ -213,16 +215,28 @@ function ensureLayout_(sheet) {
           dirty = true;
         }
       }
+      // ستون «نوع»: فقط «هزینه» یا «درآمد» معتبر است.
+      if (row[8] !== 'هزینه' && row[8] !== 'درآمد') {
+        if (row[8] !== '' && row[8] != null) rowRepaired = true; else filled++;
+        row[8] = 'هزینه'; dirty = true;
+      }
       // «زمان ثبت» قدیمی به شکل ISO بود (2026-12-29T05:12:23.533Z)؛
       // به «1405/10/08 08:42» (شمسی + ساعت تهران) تبدیل شود.
-      if (row[8] && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
-          .test(String(row[8]))) {
-        var clean = cleanCreatedAt_(row[8]);
-        if (clean) { row[8] = clean; rowRepaired = true; dirty = true; }
+      if (row[9] && !/^[\u06F0-\u06F9]{4}\/[\u06F0-\u06F9]{2}\/[\u06F0-\u06F9]{2} [\u06F0-\u06F9]{2}:[\u06F0-\u06F9]{2}$/
+          .test(String(row[9]))) {
+        var clean = cleanCreatedAt_(row[9]);
+        if (clean) { row[9] = clean; rowRepaired = true; dirty = true; }
       }
       if (rowRepaired) repaired++;
     });
-    if (dirty) sheet.getRange(2, 1, data.length, HEADERS.length).setValues(data);
+    if (dirty) {
+      var outData = data.map(function (row) {
+        var r = row.slice(0, HEADERS.length);
+        while (r.length < HEADERS.length) r.push('');
+        return r;
+      });
+      sheet.getRange(2, 1, outData.length, HEADERS.length).setValues(outData);
+    }
     return { migrated: filled, repaired: repaired };
   }
 
@@ -248,6 +262,7 @@ function ensureLayout_(sheet) {
       pick(row, ['مبلغ (تومان)', 'مبلغ']),
       pick(row, ['عنوان']),
       pick(row, ['دسته']),
+      typeText_(pick(row, ['نوع'])),
       cleanCreatedAt_(pick(row, ['زمان ثبت'])) || pick(row, ['زمان ثبت'])
     ];
   });
@@ -257,6 +272,12 @@ function ensureLayout_(sheet) {
   sheet.setFrozenRows(1);
   if (newData.length) sheet.getRange(2, 1, newData.length, HEADERS.length).setValues(newData);
   return { migrated: migrated, repaired: 0 };
+}
+
+// نوع ردیف: فقط «درآمد» درآمد است؛ بقیه (از جمله ردیف‌های قدیمی
+// بدون ستون نوع) هزینه حساب می‌شوند.
+function typeText_(v) {
+  return (v === 'درآمد' || v === 'income') ? 'درآمد' : 'هزینه';
 }
 
 // «زمان ثبت» تمیز: تاریخ شمسی + ساعت تهران، مثل «۱۴۰۵/۱۰/۰۸ ۰۸:۴۲».

@@ -96,3 +96,8 @@ form#sheet-form { display: grid; gap: 8px; margin-bottom: 10px; }
 #s-status { margin-top: 10px; }
 footer { text-align: center; font-size: 13px; color: #5f8a86; line-height: 1.9; }
 footer a { color: #0f766e; }
+.pos { color: #0f766e; }
+.neg { color: #dc2626; }
+.expense.income .e-amount { color: #0f766e; }
+.expense.income .e-cat { background: #d1fae5; }
+.totals strong { font-size: 15px; }

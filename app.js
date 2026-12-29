@@ -2,10 +2,17 @@
 const $ = id => document.getElementById(id);
 const faNum = n => Number(n).toLocaleString("fa-IR");
 const CATEGORIES = window.HazinehParser.CATEGORIES;
+const INCOME_CATEGORIES = window.HazinehParser.INCOME_CATEGORIES;
 const CAT_META = window.HazinehParser.CATEGORY_META;
-const catIcon = c => (CAT_META.find(m => m.name === window.HazinehParser.normalizeCategory(c)) || {}).icon || "📦";
+const ALL_CAT_META = CAT_META.concat(window.HazinehParser.INCOME_CATEGORY_META);
+const entryType = e => window.HazinehParser.entryType(e);
+const catIcon = c => (ALL_CAT_META.find(m => m.name === window.HazinehParser.normalizeCategory(c)) || {}).icon || "📦";
 const catLabel = c => catIcon(c) + " " + window.HazinehParser.normalizeCategory(c);
-const catOptions = sel => CATEGORIES.map(c => `<option value="${c}" ${c === sel ? "selected" : ""}>${catIcon(c)} ${c}</option>`).join("");
+const catOptions = (sel, type) => (type === "income" ? INCOME_CATEGORIES : CATEGORIES)
+  .map(c => `<option value="${c}" ${c === sel ? "selected" : ""}>${catIcon(c)} ${c}</option>`).join("");
+const typeOptions = sel =>
+  `<option value="expense" ${sel !== "income" ? "selected" : ""}>💸 هزینه</option>` +
+  `<option value="income" ${sel === "income" ? "selected" : ""}>💰 درآمد</option>`;
 
 /* ---------- storage ---------- */
 const LS_KEY = "hazineh-expenses-v1";
@@ -17,8 +24,8 @@ const loadPending = () => { try { return window.HazinehParser.normalizeQueue(JSO
 const savePending = q => localStorage.setItem(PENDING_KEY, JSON.stringify(window.HazinehParser.normalizeQueue(q)));
 const wasSynced = id => loadSyncedIds().has(id);
 
-function addExpense(amount, title, category) {
-  expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, ts: Date.now() });
+function addExpense(amount, title, category, type) {
+  expenses.push({ id: Date.now() + Math.random().toString(36).slice(2, 7), amount: Math.round(amount), title, category, type: type === "income" ? "income" : "expense", ts: Date.now() });
   saveExpenses(expenses); renderList();
   autoSyncSheet(); // non-blocking; silent if not configured/offline
 }
@@ -32,22 +39,29 @@ const persianParts = ts => {
 };
 function renderList() {
   const now = new Date(), np = persianParts(now);
-  let today = 0, month = 0;
+  let monthIncome = 0, monthExpense = 0;
   for (const e of expenses) {
     const p = persianParts(e.ts);
-    if (p.year === np.year && p.month === np.month) { month += e.amount; if (p.day === np.day) today += e.amount; }
+    if (p.year === np.year && p.month === np.month) {
+      if (entryType(e) === "income") monthIncome += e.amount; else monthExpense += e.amount;
+    }
   }
-  $("today-total").textContent = faNum(today) + " تومان";
-  $("month-total").textContent = faNum(month) + " تومان";
+  const balance = monthIncome - monthExpense;
+  $("month-income").textContent = faNum(monthIncome) + " تومان";
+  $("month-expense").textContent = faNum(monthExpense) + " تومان";
+  const balEl = $("month-balance");
+  balEl.textContent = (balance < 0 ? "−" : "") + faNum(Math.abs(balance)) + " تومان";
+  balEl.className = balance < 0 ? "neg" : "pos";
   $("empty").hidden = expenses.length > 0;
   const sorted = [...expenses].sort((a, b) => b.ts - a.ts);
   let html = "", lastDay = "";
   for (const e of sorted) {
     const day = dayFmt.format(e.ts);
     if (day !== lastDay) { html += `<div class="day-head">${day}</div>`; lastDay = day; }
-    html += `<div class="expense"><span class="e-title">${escapeHtml(e.title)}</span>` +
+    const inc = entryType(e) === "income";
+    html += `<div class="expense${inc ? " income" : ""}"><span class="e-title">${escapeHtml(e.title)}</span>` +
       `<span class="e-cat">${escapeHtml(catLabel(e.category))}</span>` +
-      `<span class="e-amount">${faNum(e.amount)} تومان</span>` +
+      `<span class="e-amount">${inc ? "+" : ""}${faNum(e.amount)} تومان</span>` +
       `<button class="e-edit" data-edit="${e.id}" title="ویرایش">✎</button>` +
       `<button class="e-del" data-del="${e.id}" title="حذف">🗑️</button></div>` +
       `<div class="edit-slot" id="edit-${e.id}"></div>`;
@@ -75,13 +89,14 @@ function showEditForm(id) {
   const dateVal = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   slot.innerHTML = `
     <div class="preview-card">
-      <div class="p-head">✎ ویرایش هزینه</div>
+      <div class="p-head">✎ ویرایش ${entryType(e) === "income" ? "درآمد" : "هزینه"}</div>
       <div class="preview-row">
         <input class="ed-title" type="text" value="${escapeHtml(e.title)}" aria-label="عنوان">
         <input class="ed-amount" type="number" inputmode="numeric" value="${e.amount}" aria-label="مبلغ به تومان">
       </div>
       <div class="preview-row">
-        <select class="ed-category">${catOptions(window.HazinehParser.normalizeCategory(e.category))}</select>
+        <select class="ed-type" aria-label="نوع">${typeOptions(entryType(e))}</select>
+        <select class="ed-category">${catOptions(window.HazinehParser.normalizeCategory(e.category), entryType(e))}</select>
         <input class="ed-date" type="date" value="${dateVal}" aria-label="تاریخ">
       </div>
       <div class="preview-actions">
@@ -89,6 +104,11 @@ function showEditForm(id) {
         <button class="btn ed-cancel">انصراف</button>
       </div>
     </div>`;
+  slot.querySelector(".ed-type").onchange = ev => {
+    const t = ev.target.value;
+    slot.querySelector(".ed-category").innerHTML =
+      catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+  };
   slot.querySelector(".ed-cancel").onclick = () => { slot.innerHTML = ""; };
   slot.querySelector(".ed-save").onclick = () => {
     const title = slot.querySelector(".ed-title").value.trim();
@@ -100,6 +120,7 @@ function showEditForm(id) {
       const nd = new Date(e.ts); nd.setFullYear(y, m - 1, dd); e.ts = nd.getTime();
     }
     e.title = title; e.amount = amount;
+    e.type = slot.querySelector(".ed-type").value === "income" ? "income" : "expense";
     e.category = slot.querySelector(".ed-category").value;
     savePending(window.HazinehParser.queueAfterEdit(loadPending(), e.id, wasSynced(e.id)));
     saveExpenses(expenses); renderList();
@@ -119,8 +140,8 @@ function renderReport() {
   $("r-month").textContent = r.monthName;
   const cur = currentShamsi();
   $("r-next").disabled = reportMonth.jy === cur.jy && reportMonth.jm === cur.jm;
-  if (!r.count) {
-    box.innerHTML = `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`;
+  if (!r.count && !r.incomeCount) {
+    box.innerHTML = `<p class="empty">در ${r.monthName} هزینه یا درآمدی ثبت نشده.</p>`;
     return;
   }
   let compare;
@@ -141,32 +162,41 @@ function renderReport() {
     `<span class="e-amount">${faNum(e.amount)} تومان</span></div>`).join("");
   box.innerHTML = `
     <div class="report-cards">
-      <div><span class="t-label">جمع ماه</span><strong>${faNum(r.total)} تومان</strong></div>
+      <div><span class="t-label">💰 درآمد ماه</span><strong class="pos">${faNum(r.incomeTotal)} تومان</strong></div>
+      <div><span class="t-label">💸 هزینه ماه</span><strong>${faNum(r.total)} تومان</strong></div>
+      <div><span class="t-label">مانده ماه</span><strong class="${r.balance < 0 ? "neg" : "pos"}">${r.balance < 0 ? "−" : ""}${faNum(Math.abs(r.balance))} تومان</strong></div>
+      <div><span class="t-label">نرخ پس‌انداز</span><strong>${r.savingsRate == null ? "—" : faPct(r.savingsRate)}</strong></div>
       <div><span class="t-label">تعداد هزینه</span><strong>${faNum(r.count)}</strong></div>
-      <div><span class="t-label">میانگین روزانه</span><strong>${faNum(Math.round(r.dailyAverage))} تومان</strong></div>
-      <div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>
+      <div><span class="t-label">میانگین روزانه هزینه</span><strong>${faNum(Math.round(r.dailyAverage))} تومان</strong></div>
+      ${r.largest ? `<div><span class="t-label">بزرگ‌ترین هزینه</span><strong>${escapeHtml(r.largest.title)} · ${faNum(r.largest.amount)} تومان</strong></div>` : ""}
     </div>
     <p class="report-compare">${compare}</p>
-    <h3>هزینه‌ها به تفکیک دسته</h3>${bars}
-    <h3>۵ هزینه بزرگ ماه</h3>${top}`;
+    ${r.count ? `<h3>هزینه‌ها به تفکیک دسته</h3>${bars}<h3>۵ هزینه بزرگ ماه</h3>${top}` : `<p class="empty">در ${r.monthName} هزینه‌ای ثبت نشده.</p>`}`;
 }
 $("r-prev").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, -1); renderReport(); };
 $("r-next").onclick = () => { reportMonth = window.HazinehParser.shiftShamsiMonth(reportMonth.jy, reportMonth.jm, 1); renderReport(); };
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* ---------- manual add + export ---------- */
-$("m-category").innerHTML = catOptions(CATEGORIES[0]);
+$("m-type").innerHTML = typeOptions("expense");
+$("m-category").innerHTML = catOptions(CATEGORIES[0], "expense");
+$("m-type").onchange = ev => {
+  const t = ev.target.value;
+  $("m-category").innerHTML = catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+  $("m-submit").textContent = t === "income" ? "ثبت درآمد" : "ثبت هزینه";
+};
 $("manual-form").addEventListener("submit", ev => {
   ev.preventDefault();
   const title = $("m-title").value.trim(), amount = parseInt($("m-amount").value, 10);
   if (!title || !amount) return;
-  addExpense(amount, title, $("m-category").value);
+  addExpense(amount, title, $("m-category").value, $("m-type").value);
   $("m-title").value = ""; $("m-amount").value = "";
 });
 $("export").onclick = () => {
-  const rows = [["تاریخ", "عنوان", "دسته", "مبلغ (تومان)"]];
+  const rows = [["تاریخ", "عنوان", "دسته", "نوع", "مبلغ (تومان)"]];
   for (const e of [...expenses].sort((a, b) => a.ts - b.ts))
-    rows.push([dayFmt.format(e.ts), e.title, window.HazinehParser.normalizeCategory(e.category), e.amount]);
+    rows.push([dayFmt.format(e.ts), e.title, window.HazinehParser.normalizeCategory(e.category),
+      entryType(e) === "income" ? "درآمد" : "هزینه", e.amount]);
   const csv = "﻿" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\r\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -189,6 +219,7 @@ const toSheetRow = e => {
     dateISO: d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()),
     ...window.HazinehParser.shamsiFields(d), // dateShamsi, monthShamsi, monthNameShamsi
     amount: e.amount, title: e.title, category: window.HazinehParser.normalizeCategory(e.category),
+    type: entryType(e) === "income" ? "درآمد" : "هزینه",
     // «زمان ثبت» تمیز: تاریخ شمسی + ساعت محلی گوشی، مثل 1405/10/08 08:42
     createdAtLocal: window.HazinehParser.shamsiFields(d).dateShamsi + " " +
       pad2(d.getHours()) + ":" + pad2(d.getMinutes()),
@@ -242,9 +273,9 @@ async function syncToSheet(manual) {
       updates: q.updates.filter(id => !sentU.has(id)),
       deletes: q.deletes.filter(id => !sentD.has(id))
     });
-    sheetStatus(`✅ همگام شد: ${faNum(data.added || 0)} هزینه جدید اضافه شد` +
-      (data.updated ? `، ${faNum(data.updated)} هزینه ویرایش شد` : "") +
-      (data.deleted ? `، ${faNum(data.deleted)} هزینه حذف شد` : "") +
+    sheetStatus(`✅ همگام شد: ${faNum(data.added || 0)} مورد جدید اضافه شد` +
+      (data.updated ? `، ${faNum(data.updated)} مورد ویرایش شد` : "") +
+      (data.deleted ? `، ${faNum(data.deleted)} مورد حذف شد` : "") +
       ` (مجموع ردیف‌های شیت: ${faNum(data.total)}).` +
       (data.migrated ? ` تاریخ شمسی ${faNum(data.migrated)} ردیف قبلی هم کامل شد.` : "") +
       (data.repaired ? ` ${faNum(data.repaired)} ردیف خراب هم تعمیر شد.` : ""));
@@ -266,7 +297,7 @@ function autoSyncSheet() {
   if (cfg.url && cfg.token) {
     const plan = window.HazinehParser.syncPlan(expenses, [...loadSyncedIds()], loadPending());
     const n = plan.news.length + plan.updates.length + plan.deletes.length;
-    sheetStatus(n ? `اتصال تنظیم شده؛ ${faNum(n)} تغییر هنوز به شیت نرفته.` : "✅ اتصال تنظیم شده و همه هزینه‌ها همگام‌ان.");
+    sheetStatus(n ? `اتصال تنظیم شده؛ ${faNum(n)} تغییر هنوز به شیت نرفته.` : "✅ اتصال تنظیم شده و همه موارد همگام‌ان.");
   }
   $("sheet-form").addEventListener("submit", ev => {
     ev.preventDefault();
@@ -283,12 +314,12 @@ function autoSyncSheet() {
       const r = await fetch(url, { method: "GET", mode: "cors" });
       const data = await r.json().catch(() => null);
       if (r.ok && data && data.ok && data.service === "hazineh-voice") {
-        if (data.version >= 13)
+        if (data.version >= 14)
           sheetStatus(`✅ اتصال برقراره (نسخه اسکریپت: ${faNum(data.version)}). حالا «همگام‌سازی با شیت» رو بزن.`);
         else
           sheetStatus("⚠️ اتصال برقراره ولی نسخه اسکریپت قدیمیه" +
             (data.version ? ` (نسخه ${faNum(data.version)})` : "") +
-            "؛ کد جدید (نسخه ۱۳) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
+            "؛ کد جدید (نسخه ۱۴) رو توی Apps Script بچسبون و Deploy جدید بساز، بعد آدرس جدید رو اینجا وارد کن.");
       }
       else
         sheetStatus("⚠️ جواب اسکریپت درست نبود؛ آدرس باید با ‎/exec‎ تموم بشه و دسترسی Web App روی Anyone باشه.");
@@ -309,13 +340,14 @@ function showPreview(items, transcript) {
   }
   box.innerHTML = items.map((it, i) => `
     <div class="preview-card" data-i="${i}">
-      <div class="p-head">✅ این هزینه رو شنیدم — درسته؟</div>
+      <div class="p-head">✅ این ${it.type === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟</div>
       <div class="preview-row">
         <input class="p-title" type="text" value="${escapeHtml(it.title)}" aria-label="عنوان">
         <input class="p-amount" type="number" inputmode="numeric" value="${it.amount}" aria-label="مبلغ به تومان">
       </div>
       <div class="preview-row">
-        <select class="p-category">${catOptions(it.category)}</select>
+        <select class="p-type" aria-label="نوع">${typeOptions(it.type)}</select>
+        <select class="p-category">${catOptions(it.category, it.type)}</select>
       </div>
       <div class="preview-actions">
         <button class="btn primary p-save">ثبت کن</button>
@@ -323,11 +355,18 @@ function showPreview(items, transcript) {
       </div>
     </div>`).join("");
   box.querySelectorAll(".preview-card").forEach(card => {
+    card.querySelector(".p-type").onchange = ev => {
+      const t = ev.target.value;
+      card.querySelector(".p-category").innerHTML =
+        catOptions(t === "income" ? INCOME_CATEGORIES[0] : CATEGORIES[0], t);
+      card.querySelector(".p-head").textContent =
+        `✅ این ${t === "income" ? "درآمد" : "هزینه"} رو شنیدم — درسته؟`;
+    };
     card.querySelector(".p-save").onclick = () => {
       const amount = parseInt(card.querySelector(".p-amount").value, 10);
       const title = card.querySelector(".p-title").value.trim();
       if (!amount || !title) return;
-      addExpense(amount, title, card.querySelector(".p-category").value);
+      addExpense(amount, title, card.querySelector(".p-category").value, card.querySelector(".p-type").value);
       card.innerHTML = `<div class="p-head">✔️ ثبت شد: ${escapeHtml(title)} — ${faNum(amount)} تومان</div>`;
     };
     card.querySelector(".p-skip").onclick = () => card.remove();
@@ -501,7 +540,7 @@ $("mic").onclick = async () => {
     r.stream.getTracks().forEach(t => t.stop()); r.ctx.close();
     worker.postMessage({ type: "stop" });
     $("mic").classList.remove("recording"); $("mic").textContent = "🎤";
-    $("mic-label").textContent = "برای گفتن هزینه، دکمه رو بزن";
+    $("mic-label").textContent = "برای گفتن هزینه یا درآمد، دکمه رو بزن";
     return;
   }
   try {
@@ -509,7 +548,7 @@ $("mic").onclick = async () => {
     worker.postMessage({ type: "start" });
     recording = await openMic(x => worker.postMessage({ type: "audio", x }, [x.buffer]));
     $("mic").classList.add("recording"); $("mic").textContent = "⏹️";
-    $("mic-label").textContent = "🎙️ دارم گوش می‌دم… هزینه رو بگو، بعد دکمه رو بزن";
+    $("mic-label").textContent = "🎙️ دارم گوش می‌دم… هزینه یا درآمد رو بگو، بعد دکمه رو بزن";
   } catch (err) {
     $("mic-label").textContent = "⚠️ به میکروفون دسترسی نیست: " + err.message;
   }

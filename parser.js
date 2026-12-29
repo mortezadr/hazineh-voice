@@ -1,4 +1,5 @@
-// Persian expense parser: turns a spoken sentence into [{amount, title, category}].
+// Persian expense/income parser: turns a spoken sentence into
+// [{amount, title, category, type}] where type is "expense" or "income".
 // Works in browser (window.HazinehParser) and Node (module.exports) for tests.
 (function (root) {
   "use strict";
@@ -11,7 +12,8 @@
     "ششصد":600,"شیشصد":600,"هفتصد":700,"هشتصد":800,"نهصد":900 };
   var SCALES = { "هزار":1e3,"میلیون":1e6,"میلیارد":1e9,"بیلیون":1e9 };
   var STOP = { "هزینه":1,"برای":1,"تومان":1,"تومن":1,"تومانی":1,"خریدم":1,"خریدیم":1,"زدم":1,"دادم":1,
-    "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1 };
+    "پرداخت":1,"کردم":1,"گرفتم":1,"شد":1,"میشه":1,"می‌شود":1,"امروز":1,"دیروز":1,"لطفا":1,"لطفاً":1,
+    "درآمد":1,"داشتم":1,"واریز":1,"واریزی":1,"حسابم":1 };
   // Detailed category set (Money Manager / Wallet / Spendee style).
   // Order in CAT_KEYS matters: specific categories before generic ones.
   var CATEGORY_META = [
@@ -51,6 +53,50 @@
   function normalizeCategory(c) {
     if (!c) return "سایر";
     return OLD_CATEGORY_MAP[c] || c;
+  }
+  var INCOME_CATEGORY_META = [
+    { name: "حقوق", icon: "💼", color: "#0f766e" },
+    { name: "هدیه و پاداش", icon: "🎁", color: "#f43f5e" },
+    { name: "سرمایه‌گذاری", icon: "📈", color: "#2563eb" },
+    { name: "اجاره دریافتی", icon: "🏠", color: "#7c3aed" },
+    { name: "کار جانبی", icon: "💻", color: "#d97706" },
+    { name: "سایر درآمد", icon: "📦", color: "#64748b" }
+  ];
+  var INCOME_CATEGORIES = INCOME_CATEGORY_META.map(function (c) { return c.name; });
+  function entryType(e) { return e && e.type === "income" ? "income" : "expense"; }
+  // Income triggers: «گرفتم» alone is NOT one («سیب گرفتم» = bought apples);
+  // it needs an income noun (حقوق/پاداش/…) next to it.
+  var INCOME_KEYS = [
+    ["اجاره دریافتی", ["اجاره دریافتی", "اجاره گرفتم", "اجاره واریز", "کرایه گرفتم"]],
+    ["حقوق", ["حقوق", "کارانه", "اضافه کاری", "اضافه‌کاری", "دستمزد"]],
+    ["هدیه و پاداش", ["پاداش", "هدیه گرفتم", "عیدی گرفتم", "جایزه"]],
+    ["سرمایه‌گذاری", ["سود سهام", "سود سرمایه", "سرمایه گذاری", "سرمایه‌گذاری", "بورس", "سهام", "سود بانکی", "سود سپرده"]],
+    ["کار جانبی", ["کار جانبی", "فریلنسری", "فروختم", "فروش", "پروژه گرفتم", "درآمد پروژه", "حق التدریس", "حق‌التدریس"]]
+  ];
+  var INCOME_TRIGGERS = ["درآمد", "واریز", "واریزی", "دریافتی", "حقوق", "پاداش",
+    "کارانه", "دستمزد", "فروختم", "سود سهام", "سود بانکی", "اجاره گرفتم", "اجاره دریافتی"];
+  function matchKeys(text, table) {
+    var tt = tokenize(text);
+    for (var c = 0; c < table.length; c++) {
+      var keys = table[c][1];
+      for (var k = 0; k < keys.length; k++) {
+        var kt = tokenize(keys[k]);
+        for (var i = 0; i + kt.length <= tt.length; i++) {
+          var ok = true;
+          for (var j = 0; j < kt.length; j++) {
+            if (tt[i + j] !== kt[j] && !(kt[j].length >= 4 && tt[i + j].indexOf(kt[j]) === 0)) { ok = false; break; }
+          }
+          if (ok) return table[c][0];
+        }
+      }
+    }
+    return null;
+  }
+  function guessIncomeCategory(text) {
+    return matchKeys(text, INCOME_KEYS) || "سایر درآمد";
+  }
+  function isIncomeContext(text) {
+    return !!matchKeys(text, [["income", INCOME_TRIGGERS]]);
   }
   var CAT_KEYS = [
     ["اقساط و وام", ["قسط","اقساط","وام","بدهی","چک"]],
@@ -143,21 +189,7 @@
   function guessCategory(title) {
     // Token-sequence match (not raw substring: «رستوران» must not hit «تور»);
     // a title token may carry a suffix («بنزینم») for keywords of 4+ chars.
-    var tt = tokenize(title);
-    for (var c = 0; c < CAT_KEYS.length; c++) {
-      var keys = CAT_KEYS[c][1];
-      for (var k = 0; k < keys.length; k++) {
-        var kt = tokenize(keys[k]);
-        for (var i = 0; i + kt.length <= tt.length; i++) {
-          var ok = true;
-          for (var j = 0; j < kt.length; j++) {
-            if (tt[i + j] !== kt[j] && !(kt[j].length >= 4 && tt[i + j].indexOf(kt[j]) === 0)) { ok = false; break; }
-          }
-          if (ok) return CAT_KEYS[c][0];
-        }
-      }
-    }
-    return "سایر";
+    return matchKeys(title, CAT_KEYS) || "سایر";
   }
 
   function parseExpenses(text) {
@@ -188,8 +220,22 @@
       }
       var title = cleanTitle(post);
       if (!title) title = preTitle;
-      if (!title) title = "هزینه";
-      results.push({ amount: amt.value, title: title, category: guessCategory(title) });
+      // Income context = this amount's own words (pre-title + its post
+      // segment after the next expense's title was split off).
+      var context = (preTitle + " " + post.join(" ")).trim();
+      var income = isIncomeContext(context);
+      if (income) {
+        var incCat = guessIncomeCategory(context);
+        if (!title) {
+          title = incCat === "حقوق" ? "حقوق" :
+            incCat === "هدیه و پاداش" ? "پاداش" :
+            /واریز/.test(context) ? "واریزی" : "درآمد";
+        }
+        results.push({ amount: amt.value, title: title, category: incCat, type: "income" });
+      } else {
+        if (!title) title = "هزینه";
+        results.push({ amount: amt.value, title: title, category: guessCategory(title), type: "expense" });
+      }
       preTitle = nextPre;
     }
     return results;
@@ -272,12 +318,17 @@
   // now: JS Date used only to decide elapsed days of the current month.
   function monthlyReport(expenses, jy, jm, now) {
     var prev = shiftShamsiMonth(jy, jm, -1);
-    var inMonth = [], prevTotal = 0;
+    var inMonth = [], prevTotal = 0, incomeTotal = 0, incomeCount = 0, prevIncome = 0;
     (expenses || []).forEach(function (e) {
       if (!e || !isFinite(e.amount) || !isFinite(e.ts)) return;
       var j = expenseShamsi(e);
-      if (j.jy === jy && j.jm === jm) inMonth.push(e);
-      else if (j.jy === prev.jy && j.jm === prev.jm) prevTotal += e.amount;
+      var income = entryType(e) === "income";
+      if (j.jy === jy && j.jm === jm) {
+        if (income) { incomeTotal += e.amount; incomeCount++; }
+        else inMonth.push(e);
+      } else if (j.jy === prev.jy && j.jm === prev.jm) {
+        if (income) prevIncome += e.amount; else prevTotal += e.amount;
+      }
     });
     var total = inMonth.reduce(function (s, e) { return s + e.amount; }, 0);
     var byCat = {};
@@ -299,10 +350,14 @@
     return {
       jy: jy, jm: jm, monthName: SHAMSI_MONTHS[jm - 1] + " " + faDigits(jy),
       total: total, count: inMonth.length, categories: categories,
+      incomeTotal: incomeTotal, incomeCount: incomeCount,
+      balance: incomeTotal - total,
+      savingsRate: incomeTotal ? (incomeTotal - total) * 100 / incomeTotal : null,
       largest: sorted.length ? sorted[0] : null, top: sorted.slice(0, 5),
       daysInMonth: daysInMonth, elapsedDays: elapsedDays,
       dailyAverage: elapsedDays ? total / elapsedDays : 0,
-      prev: { jy: prev.jy, jm: prev.jm, monthName: SHAMSI_MONTHS[prev.jm - 1] + " " + faDigits(prev.jy), total: prevTotal },
+      prev: { jy: prev.jy, jm: prev.jm, monthName: SHAMSI_MONTHS[prev.jm - 1] + " " + faDigits(prev.jy),
+        total: prevTotal, incomeTotal: prevIncome, balance: prevIncome - prevTotal },
       diff: diff, diffPercent: prevTotal ? diff * 100 / prevTotal : null
     };
   }
@@ -359,7 +414,7 @@
     return { news: news, updates: updates, deletes: q.deletes.slice() };
   }
 
-  var api = { normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
+  var api = { normalizeQueue: normalizeQueue, queueAfterEdit: queueAfterEdit, queueAfterDelete: queueAfterDelete, syncPlan: syncPlan, gregorianToJalali: gregorianToJalali, shamsiFields: shamsiFields, monthlyReport: monthlyReport, shiftShamsiMonth: shiftShamsiMonth, shamsiMonthDays: shamsiMonthDays, SHAMSI_MONTHS: SHAMSI_MONTHS, parseExpenses: parseExpenses, guessCategory: guessCategory, guessIncomeCategory: guessIncomeCategory, entryType: entryType, CATEGORIES: CATEGORIES, CATEGORY_META: CATEGORY_META, INCOME_CATEGORIES: INCOME_CATEGORIES, INCOME_CATEGORY_META: INCOME_CATEGORY_META, normalizeCategory: normalizeCategory, OLD_CATEGORY_MAP: OLD_CATEGORY_MAP, _parseNumberAt: parseNumberAt, _tokenize: tokenize };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.HazinehParser = api;
 })(typeof window !== "undefined" ? window : globalThis);
